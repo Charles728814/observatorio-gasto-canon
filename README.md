@@ -16,11 +16,11 @@ La metodología detallada, definiciones y lista exacta de conceptos incluidos y 
 - `scraper/`: paquete Python de descarga, agregación, validación, generación de JSON particionados y contraste contra Consulta Amigable.
 - `scripts/build_site.py`: arma la carpeta `dist/` (ignorada por git) combinando `site/` + `data/processed/` → `dist/data/` exactamente igual que el workflow de GitHub Pages.
 - `data/raw/`: caché local de archivos crudos descargados (ignorado por git).
-- `data/processed/`: tablas agregadas UTF-8 (`.csv`), JSON compactos y particionados para carga diferida (`json/`), límites distritales simplificados (`geo/`) y metadatos de corte (`metadata.json`).
-- `site/`: dashboard estático (HTML, CSS, JS) y activos vendorizados de marca y visualización en `site/assets/` (sin CDN en tiempo de ejecución; incluye Apache ECharts `5.6.0`).
-- `docs/METODOLOGIA.md`: documentación metodológica completa.
+- `data/processed/`: tablas agregadas UTF-8 (`.csv`), JSON compactos y particionados para carga diferida (`json/`, incluidos `json/cortes/` y `json/proyectos/` con archivos < 1 MB), límites distritales simplificados (`geo/`) y metadatos de corte (`metadata.json`).
+- `site/`: dashboard estático de 6 pestañas (*Resumen*, *¿En qué se gasta?*, *Territorio*, *Comparación*, *Tendencia 2012–2026*, *Proyectos* y *Metodología*) y activos vendorizados de marca y visualización en `site/assets/` (sin CDN en tiempo de ejecución; incluye Apache ECharts `5.6.0`).
+- `docs/METODOLOGIA.md`: documentación metodológica completa (incluye agregación de proyectos por CUI, clasificación de códigos genéricos `2000xxx–2001xxx` y alerta «PIM alto con devengado bajo»).
 - `.github/workflows/actualizar.yml`: actualización automática cada 3 días y despliegue en GitHub Pages.
-- `tests/`: pruebas automatizadas de extracción, casos borde, exclusión de renta de aduanas, validaciones e integridad.
+- `tests/`: pruebas automatizadas de extracción, casos borde, exclusión de renta de aduanas, agregación de proyectos, regla de genéricos, regla de alerta, validaciones e integridad.
 
 ## Cómo ver el sitio en local
 No requiere Node ni servidor de aplicaciones, solo Python 3.11+:
@@ -41,6 +41,7 @@ Abrir luego `http://127.0.0.1:8000` en el navegador. Para detener el servidor, p
 - **Títulos de página, nombres de pestañas, pie de página y texto de Metodología:** [`site/index.html`](site/index.html).
 - **Logotipo y favicon de Grupo Estrategia:** `site/assets/logo_ge.svg` y `site/assets/favicon_ge_192.png`.
 - **Conceptos incluidos en «Canon, regalías y FOCAM (transferencias)»:** [`scraper/config.py`](scraper/config.py), diccionario `CANON_REGALIAS_FOCAM_RECURSOS` (tras modificarlo, correr `python -m scraper.run --rebuild-derived`).
+- **Regla de CUI genéricos y umbrales por defecto de alertas de proyectos:** [`scraper/config.py`](scraper/config.py) (`GENERIC_CUI_MIN`/`GENERIC_CUI_MAX`, `DEFAULT_ALERT_MIN_PIM_MILLONES`, `DEFAULT_ALERT_MAX_AVANCE_PCT`; tras modificarlos, correr `python -m scraper.run --build-json`).
 
 ## Requisitos e instalación (scraper)
 Requiere Python 3.11 o superior.

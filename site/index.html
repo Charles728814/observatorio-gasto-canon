@@ -31,6 +31,7 @@
         <button class="tab-btn" role="tab" aria-selected="false" data-tab="territorio" id="tab-btn-territorio">3. Territorio</button>
         <button class="tab-btn" role="tab" aria-selected="false" data-tab="comparacion" id="tab-btn-comparacion">4. Comparación</button>
         <button class="tab-btn" role="tab" aria-selected="false" data-tab="tendencia" id="tab-btn-tendencia">5. Tendencia 2012–2026</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="proyectos" id="tab-btn-proyectos">6. Proyectos</button>
         <button class="tab-btn tab-btn-meta" role="tab" aria-selected="false" data-tab="metodologia" id="tab-btn-metodologia">Metodología</button>
       </div>
     </nav>
@@ -381,6 +382,151 @@
       </article>
     </section>
 
+    <!-- PESTAÑA 6: PROYECTOS -->
+    <section id="panel-proyectos" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-proyectos">
+      <div class="controls-bar">
+        <div class="control-group">
+          <label for="proy-region">Región</label>
+          <select id="proy-region">
+            <option value="08">Cusco</option>
+            <option value="11">Ica</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label for="proy-gob-search">Buscar gobierno</label>
+          <input type="search" id="proy-gob-search" placeholder="GR, Megantoni, Pisco…" />
+        </div>
+        <div class="control-group control-wide">
+          <label for="proy-gobierno">Gobierno (GR o Municipalidad)</label>
+          <select id="proy-gobierno"></select>
+        </div>
+        <div class="control-group">
+          <label for="proy-anio">Año</label>
+          <select id="proy-anio"></select>
+        </div>
+        <div class="controls-spacer"></div>
+        <button type="button" class="link-btn proy-method-link" id="proy-method-link">Nota metodológica</button>
+      </div>
+
+      <!-- Barra editable de umbrales de alerta -->
+      <div class="alert-config-bar" id="proy-alert-config">
+        <div class="alert-config-head">
+          <div class="alert-config-title-wrap">
+            <strong class="alert-config-title">Alerta: PIM alto con devengado bajo</strong>
+            <span class="alert-cutoff-tag hidden" id="proy-alert-cutoff-tag"></span>
+          </div>
+          <button type="button" class="link-btn" id="proy-alerta-reset">Restablecer valores</button>
+        </div>
+        <div class="alert-config-controls">
+          <div class="control-group control-compact">
+            <label for="proy-alerta-pim">PIM mínimo (S/ M)</label>
+            <input type="number" id="proy-alerta-pim" min="0" step="0.5" value="5" />
+          </div>
+          <div class="control-group control-compact">
+            <label for="proy-alerta-avance">Avance máximo (%)</label>
+            <input type="number" id="proy-alerta-avance" min="0" max="100" step="5" value="50" />
+          </div>
+          <label class="checkbox-control" for="proy-incluir-genericos">
+            <input type="checkbox" id="proy-incluir-genericos" />
+            <span>Incluir códigos genéricos (<code>2000xxx–2001xxx</code>) en la alerta</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="proy-notice" class="notice-box hidden"></div>
+      <div class="summary-strip" id="proy-summary"></div>
+
+      <!-- Gráfico Top 10 proyectos por PIM -->
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="proy-chart-top10-title">10 proyectos con mayor PIM — PIM y devengado</h2>
+          <p class="chart-unit" id="proy-chart-top10-unit">Unidad: S/ millones (soles corrientes). Barra gris: PIM. Barra oscura: devengado; resaltada en rojo si el proyecto cumple la alerta activa.</p>
+        </div>
+        <div id="chart-proy-top10" class="chart-box chart-top10"></div>
+        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+
+      <!-- Tabla completa de proyectos del gobierno -->
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="proy-table-title">Cartera de proyectos del gobierno (una fila por CUI)</h2>
+          <p class="chart-unit" id="proy-table-unit">Los montos de proyectos con más de una función están sumados por CUI; se muestra la función de mayor PIM. El nombre del proyecto se conserva tal como proviene del MEF.</p>
+        </div>
+        <div class="table-toolbar">
+          <div class="control-group control-wide">
+            <label for="proy-search">Buscar proyecto</label>
+            <input type="search" id="proy-search" placeholder="CUI, nombre de proyecto o función…" />
+          </div>
+          <div class="control-group">
+            <label for="proy-filtro">Filtrar</label>
+            <select id="proy-filtro">
+              <option value="all">Todos los proyectos</option>
+              <option value="alerta">Solo en alerta</option>
+              <option value="especificos">Excluir códigos genéricos</option>
+              <option value="genericos">Solo códigos genéricos</option>
+            </select>
+          </div>
+          <span class="table-count" id="proy-table-count"></span>
+          <button type="button" class="btn-secondary" id="btn-csv-proyectos">Descargar CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table proy-data-table" id="proy-table">
+            <thead>
+              <tr>
+                <th data-sort="cui">CUI</th>
+                <th data-sort="nombre">Proyecto (nombre fuente MEF)</th>
+                <th data-sort="funcion">Función</th>
+                <th data-sort="pim" class="num">PIM (S/ M)</th>
+                <th data-sort="devengado" class="num">Devengado (S/ M)</th>
+                <th data-sort="avance" class="num">Avance (%)</th>
+                <th data-sort="generico">Genérico</th>
+                <th data-sort="alerta">Alerta</th>
+              </tr>
+            </thead>
+            <tbody id="proy-tbody"></tbody>
+          </table>
+        </div>
+        <p class="table-footnote" id="proy-table-footnote">Haga clic en un encabezado para ordenar. PIM igual a 0 se muestra como <em>Sin dato</em> (nunca 0 %). Devengado mayor al PIM (avance &gt; 100 %) o negativo se muestra sin recortar.</p>
+        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+
+      <!-- Vista regional de alertas -->
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="proy-reg-title">Vista regional de alertas — todos los gobiernos de la región</h2>
+          <p class="chart-unit" id="proy-reg-unit"></p>
+        </div>
+        <div class="alert-kpi-grid" id="proy-reg-kpis"></div>
+        <div class="table-toolbar">
+          <div class="control-group control-wide">
+            <label for="proy-reg-search">Buscar en alertas regionales</label>
+            <input type="search" id="proy-reg-search" placeholder="Gobierno, CUI, proyecto o función…" />
+          </div>
+          <span class="table-count" id="proy-reg-count"></span>
+          <button type="button" class="btn-secondary" id="btn-csv-alertas-reg">Descargar CSV (alertas)</button>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table proy-data-table" id="proy-reg-table">
+            <thead>
+              <tr>
+                <th data-sort="gobierno">Gobierno</th>
+                <th data-sort="cui">CUI</th>
+                <th data-sort="nombre">Proyecto (nombre fuente MEF)</th>
+                <th data-sort="funcion">Función</th>
+                <th data-sort="pim" class="num">PIM (S/ M)</th>
+                <th data-sort="devengado" class="num">Devengado (S/ M)</th>
+                <th data-sort="avance" class="num">Avance (%)</th>
+                <th data-sort="generico">Genérico</th>
+              </tr>
+            </thead>
+            <tbody id="proy-reg-tbody"></tbody>
+          </table>
+        </div>
+        <p class="table-footnote">Ordenada por defecto por PIM descendente. Haga clic en una fila para cargar ese gobierno en la vista superior.</p>
+        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+    </section>
+
     <!-- METODOLOGÍA -->
     <section id="panel-metodologia" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-metodologia">
       <article class="method-card">
@@ -436,6 +582,17 @@
               <li><strong>Distritos creados después de 2012:</strong> Varios distritos de Cusco (entre ellos Megantoni en 2016; Inkawasi, Villa Virgen y Villa Kintiarina; y Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka en 2021) no registran ejecución SIAF en años anteriores a su creación; se presentan como <em>Sin dato</em>.</li>
               <li><strong>Año en curso:</strong> Los montos de 2026 reflejan el corte acumulado a la fecha publicada por el MEF (indicada en el encabezado) y se actualizan automáticamente cada 3 días.</li>
               <li><strong>Cortes del mapa territorial:</strong> Para porcentajes se utilizan intervalos fijos documentados (avance: &lt;50 %, 50–65 %, 65–75 %, 75–85 %, &gt;85 %; inversión y Rubro 18: tramos de 20 puntos porcentuales). Para montos per cápita y transferencias se usan quintiles (5 cuantiles iguales sobre distritos con dato válido).</li>
+            </ul>
+          </section>
+
+          <section class="method-block" id="method-proyectos">
+            <h3>6. Proyectos (CUI), códigos genéricos y alertas</h3>
+            <ul>
+              <li><strong>Agregación por CUI:</strong> A partir de <code>proyectos_focales.csv</code> (registros SIAF con <code>TIPO_ACT_PROY = PROYECTO</code>), se produce una fila por <em>gobierno × año × CUI</em> sumando el PIM y el devengado entre todas las funciones asociadas. Si un CUI aparece en más de una función, se muestra la de mayor PIM y se indica el número de funciones sumadas.</li>
+              <li><strong>Diferencia frente a la Genérica 2.6:</strong> La suma de proyectos no coincide exactamente con la genérica <code>2.6</code> porque un proyecto puede ejecutar gasto en otras genéricas (p. ej. 2.3 Bienes y Servicios) y las actividades pueden incluir compras de activos en 2.6 fuera de proyectos.</li>
+              <li><strong>Códigos genéricos (<code>2000xxx–2001xxx</code>):</strong> Los CUI numéricos en el rango <code>2000000–2001999</code> (como <code>2001621</code> <em>Estudios de pre-inversión</em> o <code>2000634</code> <em>Fortalecimiento institucional</em>) se marcan como <em>Genérico</em> y no se presentan como proyectos únicos. Otros códigos antiguos previos al SNIP (<code>2002xxx–2017xxx</code>) o asignaciones genéricas recientes (<code>2658446</code>) se documentan aparte en <code>docs/METODOLOGIA.md</code>.</li>
+              <li><strong>Alerta «PIM alto con devengado bajo»:</strong> Por defecto señala proyectos con <code>PIM ≥ S/ 5 millones</code> y <code>avance &lt; 50 %</code>, excluyendo los códigos genéricos (umbrales editables y casilla para incluir genéricos). En el año en curso, la alerta se rotula <em>«a la fecha de corte DD-MM-AAAA»</em>.</li>
+              <li><strong>Casos borde:</strong> Si un proyecto tiene PIM 0 o el gobierno no existía/no tuvo proyectos ese año, se muestra <em>Sin dato</em> o <em>No existía</em> (nunca 0 %). Un devengado superior al PIM (&gt; 100 %) o negativo (reversiones contables) se muestra tal cual, sin recortarlo.</li>
             </ul>
           </section>
         </div>

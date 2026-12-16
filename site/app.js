@@ -227,6 +227,13 @@
     return `${day} de ${MESES_LARGOS[monthIdx] || m[2]} de ${year}`;
   }
 
+  function fmtCutoffDmy(isoDate) {
+    if (!isoDate || typeof isoDate !== "string") return "sin fecha";
+    const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return isoDate;
+    return `${m[3]}-${m[2]}-${m[1]}`;
+  }
+
   function depLabel(depCode, fallback) {
     const k = String(depCode || "").padStart(2, "0");
     return DEP_LABELS[k] || fallback || k;
@@ -344,10 +351,16 @@
       regionMensual: {},
       cortes: {},
       geo: {},
+      proyectosIndex: null,
+      proyectos: {},
     },
     charts: {},
     territorySort: { key: "pim", dir: "desc" },
     territoryRows: [],
+    proySort: { key: "pim", dir: "desc" },
+    proyRegSort: { key: "pim", dir: "desc" },
+    proyGovRows: [],
+    proyRegAlertRows: [],
     lastGasExport: null,
     lastCmpExport: null,
     lastTenExport: null,
@@ -408,6 +421,31 @@
       );
     }
     return state.cache.tendenciaAgregada;
+  }
+
+  async function loadProyectos(depCode, anio) {
+    if (!state.cache.proyectosIndex) {
+      state.cache.proyectosIndex = await fetchJson("data/json/proyectos/index.json");
+    }
+    const key = `${depCode}_${anio}`;
+    if (!state.cache.proyectos[key]) {
+      const files = (state.cache.proyectosIndex.archivos || {})[key] || [];
+      const merged = {};
+      if (files.length) {
+        const parts = await Promise.all(
+          files.map((fname) => fetchJson(`data/json/proyectos/${fname}`))
+        );
+        for (const p of parts) {
+          Object.assign(merged, p.por_gobierno || {});
+        }
+      }
+      state.cache.proyectos[key] = {
+        dep_code: depCode,
+        anio: Number(anio),
+        por_gobierno: merged,
+      };
+    }
+    return state.cache.proyectos[key];
   }
 
   function getChart(domId) {
@@ -2649,6 +2687,711 @@
   }
 
   // --------------------------------------------------------------------------
+  // PESTAÑA 6: PROYECTOS (carga diferida por región y año)
+  // --------------------------------------------------------------------------
+  function getProyAlertConfig() {
+    const pimInput = document.getElementById("proy-alerta-pim");
+    const avInput = document.getElementById("proy-alerta-avance");
+    const genCheck = document.getElementById("proy-incluir-genericos");
+
+    const rawPim = parseFloat(pimInput ? pimInput.value : "5");
+    const rawAv = parseFloat(avInput ? avInput.value : "50");
+    const minPimMillones = Number.isFinite(rawPim) && rawPim >= 0 ? rawPim : 5;
+    const maxAvancePct = Number.isFinite(rawAv) ? rawAv : 50;
+    const incluirGenericos = Boolean(genCheck && genCheck.checked);
+    return {
+      minPimMillones,
+      minPimSoles: minPimMillones * 1e6,
+      maxAvancePct,
+      incluirGenericos,
+    };
+  }
+
+  function evaluateProyAlert(pim, devengado, generico, cfg) {
+    if (generico && !cfg.incluirGenericos) return false;
+    if (!isNum(pim) || !isNum(devengado)) return false;
+    const pimN = Number(pim);
+    const devN = Number(devengado);
+    if (pimN <= 0 || pimN < cfg.minPimSoles) return false;
+    const avance = (devN / pimN) * 100;
+    return avance < cfg.maxAvancePct;
+  }
+
+  function populateProyGobiernos(depCode, searchText, preferredGobId) {
+    const sel = document.getElementById("proy-gobierno");
+    const prevValue = preferredGobId || sel.value;
+    const q = stripAccents((searchText || "").trim());
+
+    const allRegion = state.catalogo.gobiernos
+      .filter((g) => String(g.dep_code).padStart(2, "0") === depCode)
+      .sort((a, b) => {
+        if (a.nivel !== b.nivel) return a.nivel === "R" ? -1 : 1;
+        return gobDisplayName(a).localeCompare(gobDisplayName(b), "es");
+      });
+
+    const filtered = q
+      ? allRegion.filter((g) => {
+          const disp = gobDisplayName(g);
+          const hay = stripAccents(
+            `${disp} ${g.nombre_normalizado || ""} ${provLabel(g.provincia)} ${g.distrito || ""} ${g.ubigeo_inei || ""} ${g.codigo_mef || ""}`
+          );
+          return hay.includes(q);
+        })
+      : allRegion;
+
+    sel.innerHTML = "";
+    if (!filtered.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "Sin gobiernos coincidentes";
+      opt.disabled = true;
+      opt.selected = true;
+      sel.appendChild(opt);
+      return;
+    }
+
+    let matchedPrev = false;
+    for (const g of filtered) {
+      const opt = document.createElement("option");
+      opt.value = g.gob_id;
+      const gName = gobDisplayName(g);
+      opt.textContent =
+        g.nivel === "R" ? gName : `${gName} (${provLabel(g.provincia)})`;
+      if (prevValue && g.gob_id === prevValue) {
+        opt.selected = true;
+        matchedPrev = true;
+      }
+      sel.appendChild(opt);
+    }
+    if (!matchedPrev && sel.options.length > 0) {
+      sel.options[0].selected = true;
+    }
+  }
+
+  function hydrateProyTuple(t, gobId, cfg) {
+    // [cui, nombre, funcion_cod, n_funciones, pim, devengado, generico]
+    const cui = String(t[0] || "");
+    const nombre = String(t[1] || "");
+    const funcionCod = String(t[2] || "").padStart(2, "0");
+    const nFunciones = Number(t[3]) || 1;
+    const pim = isNum(t[4]) ? Number(t[4]) : 0;
+    const devengado = isNum(t[5]) ? Number(t[5]) : 0;
+    const generico = Boolean(t[6]);
+    const avance = pim > 0 ? (devengado / pim) * 100 : null;
+    const alerta = evaluateProyAlert(pim, devengado, generico, cfg);
+    const metaGob = state.catalogoById.get(gobId);
+    const gobLabel = metaGob ? gobDisplayName(metaGob) : gobId;
+    return {
+      gob_id: gobId,
+      gobierno: gobLabel,
+      provincia: metaGob && metaGob.nivel === "M" ? provLabel(metaGob.provincia) : "Gobierno Regional",
+      cui,
+      nombre,
+      funcion_cod: funcionCod,
+      funcion: funcionLabel(funcionCod, funcionCod),
+      n_funciones: nFunciones,
+      pim,
+      devengado,
+      avance,
+      generico,
+      alerta,
+    };
+  }
+
+  function truncateLabel(str, maxLen) {
+    if (!str) return "";
+    return str.length > maxLen ? `${str.slice(0, maxLen - 1)}…` : str;
+  }
+
+  async function renderProyectos() {
+    const depCode = document.getElementById("proy-region").value;
+    const gobId = document.getElementById("proy-gobierno").value;
+    const anio = Number(document.getElementById("proy-anio").value);
+    const cfg = getProyAlertConfig();
+
+    const meta = state.resumenNacional.metadata || {};
+    const currentYear = Number(meta.anio_en_curso || 2026);
+    const isCurrentYear = anio === currentYear;
+    const cutoffDmy = fmtCutoffDmy(meta.fecha_corte_ultimo_anio);
+    const cutoffPhrase = isCurrentYear ? `a la fecha de corte ${cutoffDmy}` : "";
+
+    const cutoffTag = document.getElementById("proy-alert-cutoff-tag");
+    if (isCurrentYear) {
+      cutoffTag.textContent = cutoffPhrase;
+      cutoffTag.classList.remove("hidden");
+    } else {
+      cutoffTag.classList.add("hidden");
+    }
+
+    const [projData, regRes] = await Promise.all([
+      loadProyectos(depCode, anio),
+      loadRegionResumen(depCode),
+    ]);
+
+    const porGob = projData.por_gobierno || {};
+    const metaGob = gobId ? state.catalogoById.get(gobId) : null;
+    const gobDisplay = metaGob ? gobDisplayName(metaGob) : (gobId || "Sin selección");
+    const resRow = gobId
+      ? regRes.resumen.find((r) => r.gob_id === gobId && Number(r.anio) === anio)
+      : null;
+
+    const noExistia = Boolean(
+      metaGob &&
+        !resRow &&
+        isNum(metaGob.primer_anio) &&
+        anio < Number(metaGob.primer_anio)
+    );
+
+    const rawList = gobId ? (porGob[gobId] || []) : [];
+    const govRows = rawList.map((t) => hydrateProyTuple(t, gobId, cfg));
+    state.proyGovRows = govRows;
+
+    // Aviso contextual y casos borde
+    const notice = document.getElementById("proy-notice");
+    if (!gobId) {
+      notice.textContent = "Seleccione un gobierno (o ajuste la búsqueda) para ver sus proyectos.";
+      notice.classList.remove("hidden");
+    } else if (noExistia) {
+      notice.textContent = `${gobDisplay}: no existía en ${anio} (primer registro presupuestal en SIAF: ${metaGob.primer_anio}).`;
+      notice.classList.remove("hidden");
+    } else if (!govRows.length) {
+      notice.textContent = `${gobDisplay}: sin dato — no registra proyectos (TIPO_ACT_PROY = PROYECTO) en ${anio}.`;
+      notice.classList.remove("hidden");
+    } else if (isCurrentYear) {
+      notice.textContent =
+        `Ejecución de proyectos ${anio} acumulada ${cutoffPhrase}. ` +
+        "Los códigos genéricos (2000xxx–2001xxx, como 2001621 Estudios de pre-inversión) se marcan aparte y quedan fuera de la alerta por defecto.";
+      notice.classList.remove("hidden");
+    } else {
+      notice.classList.add("hidden");
+    }
+
+    // Banda resumen del gobierno seleccionado
+    const nTotal = govRows.length;
+    const nGen = govRows.filter((r) => r.generico).length;
+    const nEsp = nTotal - nGen;
+    const nMulti = govRows.filter((r) => r.n_funciones > 1).length;
+    const sumPim = govRows.reduce((acc, r) => acc + r.pim, 0);
+    const sumDev = govRows.reduce((acc, r) => acc + r.devengado, 0);
+    const avTotal = sumPim > 0 ? (sumDev / sumPim) * 100 : null;
+    const govAlerts = govRows.filter((r) => r.alerta);
+    const alertPim = govAlerts.reduce((acc, r) => acc + r.pim, 0);
+    const alertPimPct = sumPim > 0 ? (alertPim / sumPim) * 100 : null;
+
+    const emptyLabel = noExistia ? "No existía" : "Sin dato";
+    const stripItems = [
+      {
+        label: "Proyectos (CUI únicos)",
+        value: nTotal > 0 ? fmtNum(nTotal, 0) : emptyLabel,
+        sub: nTotal > 0 ? `${fmtNum(nEsp, 0)} específicos · ${fmtNum(nGen, 0)} genéricos` : "",
+      },
+      {
+        label: "PIM en proyectos",
+        value: nTotal > 0 ? fmtSolesM(sumPim, 2) : emptyLabel,
+        sub: nTotal > 0 ? "Soles corrientes" : "",
+      },
+      {
+        label: "Devengado en proyectos",
+        value: nTotal > 0 ? fmtSolesM(sumDev, 2) : emptyLabel,
+        sub: nTotal > 0 ? `Avance: ${fmtPct(avTotal, 1)}` : "",
+      },
+      {
+        label: isCurrentYear ? "En alerta (al corte)" : "En alerta (gobierno)",
+        value: nTotal > 0 ? fmtNum(govAlerts.length, 0) : emptyLabel,
+        sub:
+          nTotal > 0
+            ? isCurrentYear
+              ? cutoffPhrase
+              : `PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y av. < ${fmtNum(cfg.maxAvancePct, 0)} %`
+            : "",
+        hi: govAlerts.length > 0,
+      },
+      {
+        label: "PIM en alerta",
+        value: nTotal > 0 ? fmtSolesM(alertPim, 2) : emptyLabel,
+        sub: nTotal > 0 && isNum(alertPimPct) ? `${fmtPct(alertPimPct, 1)} del PIM en proyectos` : "",
+        hi: govAlerts.length > 0,
+      },
+      {
+        label: "CUI con varias funciones",
+        value: nTotal > 0 ? fmtNum(nMulti, 0) : emptyLabel,
+        sub: nTotal > 0 ? "Montos sumados por CUI" : "",
+      },
+    ];
+    document.getElementById("proy-summary").innerHTML = stripItems
+      .map(
+        (it) => `
+      <div class="strip-item${it.hi ? " highlight" : ""}">
+        <span class="strip-label">${escapeHtml(it.label)}</span>
+        <span class="strip-value">${escapeHtml(it.value)}</span>
+        <span class="strip-sub">${escapeHtml(it.sub)}</span>
+      </div>`
+      )
+      .join("");
+
+    // 1. Gráfico Top 10 proyectos por PIM
+    renderProyTop10Chart(govRows, gobDisplay, anio, noExistia, isCurrentYear, cutoffPhrase);
+
+    // 2. Tabla ordenable del gobierno
+    document.getElementById("proy-table-title").textContent =
+      `Cartera de proyectos — ${gobDisplay} (${anio})`;
+    renderProyTable(gobId, gobDisplay, anio, noExistia, isCurrentYear, cutoffDmy);
+
+    // 3. Vista regional de alertas (todos los gobiernos de la región)
+    const regName = depLabel(depCode);
+    const allRegAlerts = [];
+    let regTotalPim = 0;
+    const gobsWithAlert = new Set();
+    let regActiveGobs = 0;
+
+    for (const [gid, tuples] of Object.entries(porGob)) {
+      if (tuples && tuples.length) regActiveGobs += 1;
+      for (const t of tuples || []) {
+        const pim = isNum(t[4]) ? Number(t[4]) : 0;
+        regTotalPim += pim;
+        const dev = isNum(t[5]) ? Number(t[5]) : 0;
+        const gen = Boolean(t[6]);
+        if (evaluateProyAlert(pim, dev, gen, cfg)) {
+          allRegAlerts.push(hydrateProyTuple(t, gid, cfg));
+          gobsWithAlert.add(gid);
+        }
+      }
+    }
+    allRegAlerts.sort((a, b) => b.pim - a.pim || b.devengado - a.devengado || a.cui.localeCompare(b.cui));
+    state.proyRegAlertRows = allRegAlerts;
+
+    const regAlertPim = allRegAlerts.reduce((acc, r) => acc + r.pim, 0);
+    const regAlertDev = allRegAlerts.reduce((acc, r) => acc + r.devengado, 0);
+    const regAlertAv = regAlertPim > 0 ? (regAlertDev / regAlertPim) * 100 : null;
+    const regAlertPimShare = regTotalPim > 0 ? (regAlertPim / regTotalPim) * 100 : null;
+
+    document.getElementById("proy-reg-title").textContent =
+      `Vista regional de alertas — ${regName} (${anio})${isCurrentYear ? ` (${cutoffPhrase})` : ""}`;
+    document.getElementById("proy-reg-unit").textContent =
+      `Criterio activo: PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y avance < ${fmtNum(cfg.maxAvancePct, 1)} % ` +
+      `(${cfg.incluirGenericos ? "incluyendo códigos genéricos 2000xxx–2001xxx" : "excluyendo códigos genéricos 2000xxx–2001xxx"}). ` +
+      `Ámbito: GR ${regName} y todas sus municipalidades.`;
+
+    const regKpis = [
+      {
+        label: isCurrentYear ? "Proyectos en alerta (al corte)" : "Proyectos en alerta",
+        value: fmtNum(allRegAlerts.length, 0),
+        sub: isCurrentYear ? cutoffPhrase : `En ${regName} (${anio})`,
+        hi: allRegAlerts.length > 0,
+      },
+      {
+        label: "Gobiernos con alertas",
+        value: fmtNum(gobsWithAlert.size, 0),
+        sub: `De ${fmtNum(regActiveGobs, 0)} gobiernos con proyectos`,
+      },
+      {
+        label: "PIM en alerta (región)",
+        value: fmtSolesM(regAlertPim, 1),
+        sub: isNum(regAlertPimShare) ? `${fmtPct(regAlertPimShare, 1)} del PIM regional en proyectos` : "Sin dato",
+        hi: allRegAlerts.length > 0,
+      },
+      {
+        label: "Devengado en alerta (región)",
+        value: fmtSolesM(regAlertDev, 1),
+        sub: isNum(regAlertAv) ? `Avance conjunto: ${fmtPct(regAlertAv, 1)}` : "Sin dato",
+      },
+    ];
+    document.getElementById("proy-reg-kpis").innerHTML = regKpis
+      .map(
+        (it) => `
+      <div class="strip-item${it.hi ? " highlight" : ""}">
+        <span class="strip-label">${escapeHtml(it.label)}</span>
+        <span class="strip-value">${escapeHtml(it.value)}</span>
+        <span class="strip-sub">${escapeHtml(it.sub)}</span>
+      </div>`
+      )
+      .join("");
+
+    renderProyRegionalTable(depCode, regName, anio, isCurrentYear, cutoffDmy);
+  }
+
+  function renderProyTop10Chart(govRows, gobDisplay, anio, noExistia, isCurrentYear, cutoffPhrase) {
+    const titleEl = document.getElementById("proy-chart-top10-title");
+    const unitEl = document.getElementById("proy-chart-top10-unit");
+    titleEl.textContent = `10 proyectos con mayor PIM — ${gobDisplay} (${anio})`;
+    unitEl.textContent =
+      `Unidad: S/ millones (soles corrientes)${isCurrentYear ? `, ${cutoffPhrase}` : ""}. ` +
+      "Barra gris: PIM. Barra oscura: devengado; resaltada en rojo si el proyecto está en alerta. " +
+      "Los códigos genéricos (2000xxx–2001xxx) se rotulan con [Genérico].";
+
+    const chart = getChart("chart-proy-top10");
+    if (!chart) return;
+
+    const top10 = [...govRows]
+      .sort((a, b) => b.pim - a.pim || b.devengado - a.devengado || a.cui.localeCompare(b.cui))
+      .slice(0, 10)
+      .reverse();
+
+    if (!top10.length) {
+      const msg = noExistia
+        ? `${gobDisplay}: no existía en ${anio}`
+        : `${gobDisplay}: sin proyectos registrados en ${anio}`;
+      chart.setOption(
+        {
+          title: {
+            text: msg,
+            left: "center",
+            top: "middle",
+            textStyle: { color: COLORS.muted, fontSize: 13.5, fontWeight: 500 },
+          },
+          xAxis: { show: false },
+          yAxis: { show: false },
+          series: [],
+        },
+        true
+      );
+      return;
+    }
+
+    const isMobile = window.innerWidth <= 600;
+    const maxChars = isMobile ? 22 : 44;
+    const labels = top10.map((r) => {
+      const prefix = r.generico ? "[Genérico] " : "";
+      return truncateLabel(`${prefix}${r.cui} · ${r.nombre}`, maxChars);
+    });
+
+    chart.setOption(
+      {
+        animationDuration: 300,
+        legend: {
+          top: 0,
+          data: ["PIM (S/ M)", "Devengado (S/ M)"],
+          textStyle: { fontSize: 11.5, color: COLORS.ink },
+        },
+        grid: {
+          left: isMobile ? 148 : 275,
+          right: isMobile ? 22 : 52,
+          top: 34,
+          bottom: 26,
+        },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          confine: true,
+          extraCssText: "max-width: 360px; white-space: normal;",
+          formatter: (params) => {
+            const idx = params[0].dataIndex;
+            const r = top10[idx];
+            const funcExtra =
+              r.n_funciones > 1
+                ? ` (+${r.n_funciones - 1} ${r.n_funciones === 2 ? "función" : "funciones"} más, montos sumados)`
+                : "";
+            const lines = [
+              `<strong>CUI ${escapeHtml(r.cui)}</strong>${r.generico ? " · <em>Código genérico</em>" : ""}`,
+              `<span style="display:block;margin:2px 0 4px;">${escapeHtml(r.nombre)}</span>`,
+              `Función principal: ${escapeHtml(r.funcion)}${escapeHtml(funcExtra)}`,
+              `PIM: <strong>${fmtSolesM(r.pim, 2)}</strong> (${fmtSolesExact(r.pim)})`,
+              `Devengado: <strong>${fmtSolesM(r.devengado, 2)}</strong> (${fmtSolesExact(r.devengado)})`,
+              `Avance: <strong>${fmtPct(r.avance, 1)}</strong>`,
+            ];
+            if (r.alerta) {
+              const suffix = isCurrentYear ? ` (${cutoffPhrase})` : "";
+              lines.push(
+                `<span style="color:${COLORS.redDark};font-weight:700;">Alerta: PIM alto con devengado bajo${escapeHtml(suffix)}</span>`
+              );
+            }
+            return lines.join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          axisLabel: {
+            formatter: (v) => fmtNum(v, 0),
+            color: COLORS.muted,
+            fontSize: 11,
+          },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: labels,
+          axisLabel: {
+            color: COLORS.ink,
+            fontSize: isMobile ? 10 : 11,
+          },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        series: [
+          {
+            name: "PIM (S/ M)",
+            type: "bar",
+            barMaxWidth: 14,
+            barGap: "18%",
+            itemStyle: { color: "#B8BFC9", borderRadius: [0, 3, 3, 0] },
+            data: top10.map((r) => Number((r.pim / 1e6).toFixed(3))),
+          },
+          {
+            name: "Devengado (S/ M)",
+            type: "bar",
+            barMaxWidth: 14,
+            itemStyle: { color: COLORS.ink, borderRadius: [0, 3, 3, 0] },
+            data: top10.map((r) => ({
+              value: Number((r.devengado / 1e6).toFixed(3)),
+              itemStyle: {
+                color: r.alerta ? COLORS.red : COLORS.ink,
+                borderRadius: r.devengado < 0 ? [3, 0, 0, 3] : [0, 3, 3, 0],
+              },
+            })),
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  function sortProjectRows(rows, sortState) {
+    const { key, dir } = sortState;
+    return [...rows].sort((a, b) => {
+      let va = a[key];
+      let vb = b[key];
+      if (typeof va === "boolean") va = va ? 1 : 0;
+      if (typeof vb === "boolean") vb = vb ? 1 : 0;
+      const nullA = va === null || va === undefined || va === "";
+      const nullB = vb === null || vb === undefined || vb === "";
+      if (nullA && nullB) return 0;
+      if (nullA) return 1;
+      if (nullB) return -1;
+      let cmp = 0;
+      if (typeof va === "number" && typeof vb === "number") {
+        cmp = va - vb;
+      } else {
+        cmp = String(va).localeCompare(String(vb), "es");
+      }
+      return dir === "asc" ? cmp : -cmp;
+    });
+  }
+
+  function getFilteredProyRows() {
+    const q = stripAccents((document.getElementById("proy-search").value || "").trim());
+    const filtro = document.getElementById("proy-filtro").value;
+    let rows = state.proyGovRows.filter((r) => {
+      if (filtro === "alerta" && !r.alerta) return false;
+      if (filtro === "especificos" && r.generico) return false;
+      if (filtro === "genericos" && !r.generico) return false;
+      if (q) {
+        const hay = stripAccents(`${r.cui} ${r.nombre} ${r.funcion}`);
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return sortProjectRows(rows, state.proySort);
+  }
+
+  function renderProyTable(gobId, gobDisplay, anio, noExistia, isCurrentYear, cutoffDmy) {
+    const rows = getFilteredProyRows();
+    const total = state.proyGovRows.length;
+    document.getElementById("proy-table-count").textContent =
+      total > 0
+        ? `Mostrando ${fmtNum(rows.length, 0)} de ${fmtNum(total, 0)} proyectos`
+        : noExistia
+          ? "No existía ese año"
+          : "Sin proyectos registrados";
+
+    for (const th of document.querySelectorAll("#proy-table thead th")) {
+      th.classList.remove("sort-asc", "sort-desc");
+      if (th.dataset.sort === state.proySort.key) {
+        th.classList.add(state.proySort.dir === "asc" ? "sort-asc" : "sort-desc");
+      }
+    }
+
+    const tbody = document.getElementById("proy-tbody");
+    if (!rows.length) {
+      const msg =
+        total === 0
+          ? noExistia
+            ? `${gobDisplay} no existía en ${anio}.`
+            : `${gobDisplay} no registra proyectos en ${anio} (sin dato).`
+          : "Ningún proyecto coincide con el filtro actual.";
+      tbody.innerHTML = `<tr><td colspan="8" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
+    } else {
+      const alertaTitle = isCurrentYear ? `Alerta a la fecha de corte ${cutoffDmy}` : "PIM alto con devengado bajo";
+      tbody.innerHTML = rows
+        .map((r) => {
+          const funcExtra =
+            r.n_funciones > 1
+              ? `<span class="pill-multi" title="CUI presente en ${r.n_funciones} funciones; se muestra la de mayor PIM y se suman los montos">+${r.n_funciones - 1} func.</span>`
+              : "";
+          const avCell = isNum(r.avance)
+            ? fmtPct(r.avance, 1)
+            : `<span class="sin-dato">Sin dato</span>`;
+          const genCell = r.generico
+            ? `<span class="pill-generico" title="Código genérico SIAF (2000xxx–2001xxx)">Genérico</span>`
+            : `<span class="sin-dato">—</span>`;
+          const alertCell = r.alerta
+            ? `<span class="pill-alerta" title="${escapeHtml(alertaTitle)}">Alerta</span>`
+            : `<span class="sin-dato">—</span>`;
+          return `
+        <tr class="${r.alerta ? "row-alerta" : ""}">
+          <td class="col-cui">${escapeHtml(r.cui)}</td>
+          <td class="col-nombre">${escapeHtml(r.nombre)}</td>
+          <td>${escapeHtml(r.funcion)}${funcExtra}</td>
+          <td class="num">${fmtSolesMPlain(r.pim, 2)}</td>
+          <td class="num">${fmtSolesMPlain(r.devengado, 2)}</td>
+          <td class="num">${avCell}</td>
+          <td>${genCell}</td>
+          <td>${alertCell}</td>
+        </tr>`;
+        })
+        .join("");
+    }
+
+    document.getElementById("btn-csv-proyectos").onclick = () => {
+      const exportRows = getFilteredProyRows();
+      downloadCsv(
+        `proyectos_${gobId || "sin_gob"}_${anio}.csv`,
+        [
+          "anio",
+          "fecha_corte",
+          "gob_id",
+          "gobierno",
+          "cui",
+          "proyecto_nombre",
+          "funcion_cod",
+          "funcion_principal",
+          "n_funciones",
+          "pim_soles",
+          "devengado_soles",
+          "avance_pct",
+          "generico",
+          "alerta",
+        ],
+        exportRows.map((r) => [
+          anio,
+          isCurrentYear ? cutoffDmy : "cierre_anual",
+          r.gob_id,
+          gobDisplay,
+          r.cui,
+          r.nombre,
+          r.funcion_cod,
+          r.funcion,
+          r.n_funciones,
+          r.pim.toFixed(2),
+          r.devengado.toFixed(2),
+          isNum(r.avance) ? r.avance.toFixed(2) : "",
+          r.generico ? "si" : "no",
+          r.alerta ? "si" : "no",
+        ])
+      );
+    };
+  }
+
+  function getFilteredProyRegRows() {
+    const q = stripAccents((document.getElementById("proy-reg-search").value || "").trim());
+    const rows = q
+      ? state.proyRegAlertRows.filter((r) =>
+          stripAccents(`${r.gobierno} ${r.provincia} ${r.cui} ${r.nombre} ${r.funcion}`).includes(q)
+        )
+      : state.proyRegAlertRows;
+    return sortProjectRows(rows, state.proyRegSort);
+  }
+
+  function renderProyRegionalTable(depCode, regName, anio, isCurrentYear, cutoffDmy) {
+    const rows = getFilteredProyRegRows();
+    const total = state.proyRegAlertRows.length;
+    document.getElementById("proy-reg-count").textContent =
+      `Mostrando ${fmtNum(rows.length, 0)} de ${fmtNum(total, 0)} proyectos en alerta`;
+
+    for (const th of document.querySelectorAll("#proy-reg-table thead th")) {
+      th.classList.remove("sort-asc", "sort-desc");
+      if (th.dataset.sort === state.proyRegSort.key) {
+        th.classList.add(state.proyRegSort.dir === "asc" ? "sort-asc" : "sort-desc");
+      }
+    }
+
+    const tbody = document.getElementById("proy-reg-tbody");
+    if (!rows.length) {
+      const msg =
+        total === 0
+          ? `Ningún proyecto cumple los umbrales de alerta en ${regName} (${anio}).`
+          : "Ninguna alerta regional coincide con la búsqueda.";
+      tbody.innerHTML = `<tr><td colspan="8" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
+    } else {
+      tbody.innerHTML = rows
+        .map((r) => {
+          const funcExtra =
+            r.n_funciones > 1
+              ? `<span class="pill-multi" title="CUI presente en ${r.n_funciones} funciones; se muestra la de mayor PIM y se suman los montos">+${r.n_funciones - 1} func.</span>`
+              : "";
+          const avCell = isNum(r.avance)
+            ? fmtPct(r.avance, 1)
+            : `<span class="sin-dato">Sin dato</span>`;
+          const genCell = r.generico
+            ? `<span class="pill-generico">Genérico</span>`
+            : `<span class="sin-dato">—</span>`;
+          return `
+        <tr class="clickable row-alerta" data-gob="${escapeHtml(r.gob_id)}">
+          <td><strong>${escapeHtml(r.gobierno)}</strong></td>
+          <td class="col-cui">${escapeHtml(r.cui)}</td>
+          <td class="col-nombre">${escapeHtml(r.nombre)}</td>
+          <td>${escapeHtml(r.funcion)}${funcExtra}</td>
+          <td class="num">${fmtSolesMPlain(r.pim, 2)}</td>
+          <td class="num">${fmtSolesMPlain(r.devengado, 2)}</td>
+          <td class="num">${avCell}</td>
+          <td>${genCell}</td>
+        </tr>`;
+        })
+        .join("");
+
+      for (const tr of tbody.querySelectorAll("tr[data-gob]")) {
+        tr.addEventListener("click", () => {
+          const gid = tr.dataset.gob;
+          document.getElementById("proy-gob-search").value = "";
+          populateProyGobiernos(depCode, "", gid);
+          renderProyectos();
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      }
+    }
+
+    document.getElementById("btn-csv-alertas-reg").onclick = () => {
+      const exportRows = getFilteredProyRegRows();
+      const slug = REGION_SLUG[depCode] || depCode;
+      downloadCsv(
+        `alertas_proyectos_${slug}_${anio}.csv`,
+        [
+          "anio",
+          "fecha_corte",
+          "region",
+          "gob_id",
+          "gobierno",
+          "provincia_nivel",
+          "cui",
+          "proyecto_nombre",
+          "funcion_cod",
+          "funcion_principal",
+          "n_funciones",
+          "pim_soles",
+          "devengado_soles",
+          "avance_pct",
+          "generico",
+        ],
+        exportRows.map((r) => [
+          anio,
+          isCurrentYear ? cutoffDmy : "cierre_anual",
+          regName,
+          r.gob_id,
+          r.gobierno,
+          r.provincia,
+          r.cui,
+          r.nombre,
+          r.funcion_cod,
+          r.funcion,
+          r.n_funciones,
+          r.pim.toFixed(2),
+          r.devengado.toFixed(2),
+          isNum(r.avance) ? r.avance.toFixed(2) : "",
+          r.generico ? "si" : "no",
+        ])
+      );
+    };
+  }
+
+  // --------------------------------------------------------------------------
   // METODOLOGÍA (poblar dinámicamente conceptos y comparadores desde metadata)
   // --------------------------------------------------------------------------
   function populateMetodologia() {
@@ -2689,6 +3432,7 @@
       else if (tabId === "territorio") await renderTerritorio();
       else if (tabId === "comparacion") renderComparacion();
       else if (tabId === "tendencia") await renderTendencia();
+      else if (tabId === "proyectos") await renderProyectos();
     } catch (err) {
       console.error(err);
       showGlobalError(`Error al cargar la sección: ${err.message}`);
@@ -2728,9 +3472,11 @@
       populateYearSelect("gas-anio", years, latestYear);
       populateYearSelect("ter-anio", years, latestYear);
       populateYearSelect("cmp-anio", years, latestYear);
+      populateYearSelect("proy-anio", years, latestYear);
 
-      // Selectores de Pestaña 2
+      // Selectores de Pestaña 2 y Pestaña 6
       populateGasProvincias("08");
+      populateProyGobiernos("08", "");
       populateMetodologia();
 
       // Eventos de pestañas
@@ -2790,6 +3536,88 @@
       document.getElementById("ten-ambito").addEventListener("change", renderTendencia);
       document.getElementById("ten-muni").addEventListener("change", renderTendencia);
       document.getElementById("ten-moneda").addEventListener("change", renderTendencia);
+
+      // Eventos Pestaña 6 (Proyectos)
+      document.getElementById("proy-region").addEventListener("change", (e) => {
+        document.getElementById("proy-gob-search").value = "";
+        populateProyGobiernos(e.target.value, "");
+        renderProyectos();
+      });
+      document.getElementById("proy-gob-search").addEventListener("input", (e) => {
+        const dep = document.getElementById("proy-region").value;
+        populateProyGobiernos(dep, e.target.value);
+        renderProyectos();
+      });
+      document.getElementById("proy-gobierno").addEventListener("change", renderProyectos);
+      document.getElementById("proy-anio").addEventListener("change", renderProyectos);
+      document.getElementById("proy-alerta-pim").addEventListener("input", renderProyectos);
+      document.getElementById("proy-alerta-avance").addEventListener("input", renderProyectos);
+      document.getElementById("proy-incluir-genericos").addEventListener("change", renderProyectos);
+      document.getElementById("proy-alerta-reset").addEventListener("click", () => {
+        document.getElementById("proy-alerta-pim").value = "5";
+        document.getElementById("proy-alerta-avance").value = "50";
+        document.getElementById("proy-incluir-genericos").checked = false;
+        renderProyectos();
+      });
+      document.getElementById("proy-method-link").addEventListener("click", () => {
+        switchTab("metodologia");
+        const block = document.getElementById("method-proyectos");
+        if (block) {
+          setTimeout(() => block.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+        }
+      });
+
+      const refreshProyGovTableOnly = () => {
+        const gobId = document.getElementById("proy-gobierno").value;
+        const anio = Number(document.getElementById("proy-anio").value);
+        const metaGob = gobId ? state.catalogoById.get(gobId) : null;
+        const gobDisplay = metaGob ? gobDisplayName(metaGob) : (gobId || "Sin selección");
+        const noExistia = Boolean(
+          metaGob && isNum(metaGob.primer_anio) && anio < Number(metaGob.primer_anio)
+        );
+        const isCurrentYear = anio === Number((state.resumenNacional.metadata || {}).anio_en_curso || 2026);
+        const cutoffDmy = fmtCutoffDmy((state.resumenNacional.metadata || {}).fecha_corte_ultimo_anio);
+        renderProyTable(gobId, gobDisplay, anio, noExistia, isCurrentYear, cutoffDmy);
+      };
+      document.getElementById("proy-search").addEventListener("input", refreshProyGovTableOnly);
+      document.getElementById("proy-filtro").addEventListener("change", refreshProyGovTableOnly);
+      for (const th of document.querySelectorAll("#proy-table thead th[data-sort]")) {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          if (state.proySort.key === key) {
+            state.proySort.dir = state.proySort.dir === "asc" ? "desc" : "asc";
+          } else {
+            state.proySort.key = key;
+            state.proySort.dir =
+              key === "cui" || key === "nombre" || key === "funcion" ? "asc" : "desc";
+          }
+          refreshProyGovTableOnly();
+        });
+      }
+
+      const refreshProyRegTableOnly = () => {
+        const depCode = document.getElementById("proy-region").value;
+        const anio = Number(document.getElementById("proy-anio").value);
+        const isCurrentYear = anio === Number((state.resumenNacional.metadata || {}).anio_en_curso || 2026);
+        const cutoffDmy = fmtCutoffDmy((state.resumenNacional.metadata || {}).fecha_corte_ultimo_anio);
+        renderProyRegionalTable(depCode, depLabel(depCode), anio, isCurrentYear, cutoffDmy);
+      };
+      document.getElementById("proy-reg-search").addEventListener("input", refreshProyRegTableOnly);
+      for (const th of document.querySelectorAll("#proy-reg-table thead th[data-sort]")) {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          if (state.proyRegSort.key === key) {
+            state.proyRegSort.dir = state.proyRegSort.dir === "asc" ? "desc" : "asc";
+          } else {
+            state.proyRegSort.key = key;
+            state.proyRegSort.dir =
+              key === "gobierno" || key === "cui" || key === "nombre" || key === "funcion"
+                ? "asc"
+                : "desc";
+          }
+          refreshProyRegTableOnly();
+        });
+      }
 
       // Render inicial: Pestaña 1 (Resumen)
       renderResumen();

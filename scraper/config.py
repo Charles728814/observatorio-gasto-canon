@@ -172,3 +172,15 @@ MONTH_COLUMNS = [
     ("MONTO_DEVENGADO_NOVIEMBRE", 11),
     ("MONTO_DEVENGADO_DICIEMBRE", 12),
 ]
+
+# Clasificación de CUI genéricos (catálogo SIAF-MEF 2000xxx-2001xxx, p. ej. 2001621 Estudios de pre-inversión)
+GENERIC_CUI_MIN = 2_000_000
+GENERIC_CUI_MAX = 2_001_999
+
+# Umbrales por defecto para la alerta "PIM alto con devengado bajo"
+DEFAULT_ALERT_MIN_PIM_MILLONES = 5.0
+DEFAULT_ALERT_MAX_AVANCE_PCT = 50.0
+
+# Límite máximo por archivo JSON particionado de proyectos (< 1 MB)
+MAX_PROYECTOS_JSON_BYTES = 900_000
+

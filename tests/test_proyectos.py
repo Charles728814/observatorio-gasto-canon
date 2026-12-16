@@ -1,0 +1,286 @@
+"""Pruebas unitarias y de integridad para la pestaña 6 (Proyectos):
+agregación por CUI, clasificación de códigos genéricos, regla de alerta
+y generación de JSON particionados < 1 MB.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import pandas as pd
+
+from scraper.build_json import (
+    _write_proyectos_partitioned,
+    aggregate_proyectos,
+    is_generic_cui,
+    is_project_alert,
+)
+from scraper.config import DATA_PROCESSED_DIR, FOCAL_DEPARTMENTS
+from scripts.build_site import build_site
+
+
+class TestProyectosAggregationAndRules(unittest.TestCase):
+    def test_is_generic_cui_rule(self) -> None:
+        # Dentro de 2000xxx-2001xxx -> genérico
+        for code in ("2000000", "2000032", "2000634", "2001621", "2001999", 2001621, " 2001621 "):
+            self.assertTrue(is_generic_cui(code), f"{code} debería ser genérico")
+
+        # Fuera de rango o inválido -> no genérico
+        for code in ("1999999", "2002000", "2017492", "2400001", "2658446", "", None, "ABC", "200162A"):
+            self.assertFalse(is_generic_cui(code), f"{code} no debería ser genérico")
+
+    def test_aggregate_proyectos_merges_functions_and_preserves_edge_cases(self) -> None:
+        raw = pd.DataFrame(
+            [
+                # Mismo gobierno × año × CUI en dos funciones: 15 (PIM 2M) y 18 (PIM 6M) -> gana 18
+                {
+                    "anio": 2026,
+                    "dep_code": "08",
+                    "gob_id": "GR_446",
+                    "cui": "2500100",
+                    "proyecto_nombre": "MEJORAMIENTO INTEGRAL MULTI-FUNCION",
+                    "funcion_cod": "15",
+                    "funcion_nombre": "TRANSPORTE",
+                    "pim": 2_000_000.0,
+                    "devengado": 500_000.0,
+                },
+                {
+                    "anio": 2026,
+                    "dep_code": "08",
+                    "gob_id": "GR_446",
+                    "cui": "2500100",
+                    "proyecto_nombre": "MEJORAMIENTO INTEGRAL MULTI-FUNCION",
+                    "funcion_cod": "18",
+                    "funcion_nombre": "SANEAMIENTO",
+                    "pim": 6_000_000.0,
+                    "devengado": 1_500_000.0,
+                },
+                # CUI genérico 2001621 con una sola función
+                {
+                    "anio": 2026,
+                    "dep_code": "08",
+                    "gob_id": "GR_446",
+                    "cui": "2001621",
+                    "proyecto_nombre": "ESTUDIOS DE PRE-INVERSION",
+                    "funcion_cod": "03",
+                    "funcion_nombre": "PLANEAMIENTO",
+                    "pim": 10_000_000.0,
+                    "devengado": 2_000_000.0,
+                },
+                # Caso borde: PIM = 0 -> avance_pct debe quedar NaN (nunca 0%)
+                {
+                    "anio": 2026,
+                    "dep_code": "08",
+                    "gob_id": "M_301884",
+                    "cui": "2500200",
+                    "proyecto_nombre": "PROYECTO SIN PIM",
+                    "funcion_cod": "22",
+                    "funcion_nombre": "EDUCACION",
+                    "pim": 0.0,
+                    "devengado": 0.0,
+                },
+                # Caso borde: devengado > PIM (105,55 %) -> sin recortar a 100 %
+                {
+                    "anio": 2026,
+                    "dep_code": "11",
+                    "gob_id": "M_300989",
+                    "cui": "2528108",
+                    "proyecto_nombre": "LOSA DEPORTIVA SOBRE-EJECUTADA",
+                    "funcion_cod": "21",
+                    "funcion_nombre": "CULTURA Y DEPORTE",
+                    "pim": 2_000_000.0,
+                    "devengado": 2_111_000.0,
+                },
+                # Caso borde: devengado negativo (reversión contable) -> sin recortar a 0 %
+                {
+                    "anio": 2026,
+                    "dep_code": "11",
+                    "gob_id": "M_300988",
+                    "cui": "2713982",
+                    "proyecto_nombre": "REVERSION CONTABLE",
+                    "funcion_cod": "15",
+                    "funcion_nombre": "TRANSPORTE",
+                    "pim": 10_000_000.0,
+                    "devengado": -2_000_000.0,
+                },
+            ]
+        )
+
+        agg = aggregate_proyectos(raw)
+        # 5 filas únicas (los dos registros de 2500100 se funden en 1)
+        self.assertEqual(len(agg), 5)
+
+        multi = agg[(agg["gob_id"] == "GR_446") & (agg["cui"] == "2500100")].iloc[0]
+        self.assertAlmostEqual(float(multi["pim"]), 8_000_000.0)
+        self.assertAlmostEqual(float(multi["devengado"]), 2_000_000.0)
+        self.assertAlmostEqual(float(multi["avance_pct"]), 25.0)
+        self.assertEqual(multi["funcion_cod"], "18")
+        self.assertEqual(int(multi["n_funciones"]), 2)
+        self.assertTrue(bool(multi["multi_funcion"]))
+        self.assertFalse(bool(multi["generico"]))
+
+        gen = agg[agg["cui"] == "2001621"].iloc[0]
+        self.assertTrue(bool(gen["generico"]))
+        self.assertEqual(int(gen["n_funciones"]), 1)
+        self.assertFalse(bool(gen["multi_funcion"]))
+
+        pim0 = agg[agg["cui"] == "2500200"].iloc[0]
+        self.assertTrue(pd.isna(pim0["avance_pct"]))
+
+        over = agg[agg["cui"] == "2528108"].iloc[0]
+        self.assertAlmostEqual(float(over["avance_pct"]), 105.55)
+
+        neg = agg[agg["cui"] == "2713982"].iloc[0]
+        self.assertAlmostEqual(float(neg["avance_pct"]), -20.0)
+
+    def test_alert_rule_defaults_boundaries_and_generics(self) -> None:
+        # Frontera exacta por defecto: PIM >= 5M y avance < 50%
+        self.assertTrue(is_project_alert(5_000_000.0, 2_499_999.99, generico=False))
+        self.assertFalse(is_project_alert(5_000_000.0, 2_500_000.00, generico=False))
+        self.assertFalse(is_project_alert(4_999_999.99, 0.0, generico=False))
+
+        # Genéricos excluidos por defecto, incluidos solo si se habilita explícitamente
+        self.assertFalse(is_project_alert(12_000_000.0, 1_000_000.0, generico=True))
+        self.assertTrue(
+            is_project_alert(12_000_000.0, 1_000_000.0, generico=True, incluir_genericos=True)
+        )
+
+        # Umbrales editables
+        self.assertTrue(
+            is_project_alert(
+                2_000_000.0,
+                500_000.0,
+                generico=False,
+                min_pim_soles=1_500_000.0,
+                max_avance_pct=30.0,
+            )
+        )
+        self.assertFalse(
+            is_project_alert(
+                2_000_000.0,
+                700_000.0,
+                generico=False,
+                min_pim_soles=1_500_000.0,
+                max_avance_pct=30.0,
+            )
+        )
+
+        # Casos borde: PIM 0 nunca alerta (no es 0%); dev > PIM no alerta; dev < 0 con PIM alto sí alerta
+        self.assertFalse(is_project_alert(0.0, 0.0, generico=False, min_pim_soles=0.0))
+        self.assertFalse(is_project_alert(6_000_000.0, 6_500_000.0, generico=False))
+        self.assertTrue(is_project_alert(11_253_636.0, -9_166_055.79, generico=False))
+
+    def test_partitioned_writer_splits_when_over_limit(self) -> None:
+        # Generar datos sintéticos de 6 gobiernos para forzar particionado con max_bytes pequeño
+        rows = []
+        for g_idx in range(6):
+            for p_idx in range(10):
+                rows.append(
+                    {
+                        "anio": 2026,
+                        "dep_code": "08",
+                        "gob_id": f"M_30000{g_idx}",
+                        "cui": f"250{g_idx}{p_idx:03d}",
+                        "proyecto_nombre": f"MEJORAMIENTO DE INFRAESTRUCTURA PUBLICA SECTOR {g_idx}-{p_idx} " * 3,
+                        "funcion_cod": "15",
+                        "funcion_nombre": "TRANSPORTE",
+                        "pim": 1_000_000.0,
+                        "devengado": 400_000.0,
+                    }
+                )
+        agg = aggregate_proyectos(pd.DataFrame(rows))
+        with tempfile.TemporaryDirectory() as td:
+            jdir = Path(td)
+            sizes = _write_proyectos_partitioned(agg, json_dir=jdir, max_bytes=4_000)
+            idx = json.loads((jdir / "proyectos" / "index.json").read_text(encoding="utf-8"))
+            shards = idx["archivos"]["08_2026"]
+            self.assertGreaterEqual(len(shards), 2)
+
+            recovered_pairs: set[tuple[str, str]] = set()
+            for fname in shards:
+                p = jdir / "proyectos" / fname
+                self.assertLessEqual(p.stat().st_size, 4_000)
+                data = json.loads(p.read_text(encoding="utf-8"))
+                for gid, plist in data["por_gobierno"].items():
+                    for tup in plist:
+                        recovered_pairs.add((gid, tup[0]))
+            self.assertEqual(len(recovered_pairs), 60)
+            self.assertIn("proyectos/index.json", sizes)
+
+
+class TestProyectosProcessedIntegrity(unittest.TestCase):
+    """Pruebas sobre los JSON reales de proyectos en data/processed/json/proyectos/."""
+
+    def test_real_proyectos_json_sizes_uniqueness_and_totals(self) -> None:
+        proj_csv = DATA_PROCESSED_DIR / "proyectos_focales.csv"
+        proj_dir = DATA_PROCESSED_DIR / "json" / "proyectos"
+        if not proj_csv.exists() or not proj_dir.exists():
+            self.skipTest("data/processed/json/proyectos/ aún no generado")
+
+        # Archivos obsoletos eliminados
+        jdir = DATA_PROCESSED_DIR / "json"
+        self.assertFalse((jdir / "cusco_proyectos_recientes.json").exists())
+        self.assertFalse((jdir / "ica_proyectos_recientes.json").exists())
+
+        # Ningún JSON de proyectos excede 1 MB
+        json_files = list(proj_dir.glob("*.json"))
+        self.assertGreater(len(json_files), 0)
+        for p in json_files:
+            self.assertLess(p.stat().st_size, 1_000_000, f"JSON de proyectos excede 1 MB: {p.name}")
+
+        # Índice cubre 2012-2026 para Cusco (08) e Ica (11)
+        index_data = json.loads((proj_dir / "index.json").read_text(encoding="utf-8"))
+        archivos = index_data["archivos"]
+        for dep in FOCAL_DEPARTMENTS:
+            for yr in range(2012, 2027):
+                key = f"{dep}_{yr}"
+                self.assertIn(key, archivos, f"Falta {key} en proyectos/index.json")
+                self.assertGreater(len(archivos[key]), 0)
+
+        # Verificar unicidad (gob_id, cui) en 2026 Cusco y exactitud de totales 2025 para GR Cusco y Megantoni
+        df_csv = pd.read_csv(
+            proj_csv,
+            dtype={"dep_code": str, "cui": str, "funcion_cod": str, "gob_id": str},
+        )
+
+        # 2026 Cusco: sin pares (gob_id, cui) duplicados entre shards
+        seen_26: set[tuple[str, str]] = set()
+        for fname in archivos["08_2026"]:
+            payload = json.loads((proj_dir / fname).read_text(encoding="utf-8"))
+            for gid, rows in payload["por_gobierno"].items():
+                for tup in rows:
+                    pair = (gid, tup[0])
+                    self.assertNotIn(pair, seen_26, f"Par duplicado en 08_2026: {pair}")
+                    seen_26.add(pair)
+
+        # 2025 GR Cusco y M.D. Megantoni: suma exacta contra proyectos_focales.csv
+        merged_08_25: dict[str, list] = {}
+        for fname in archivos["08_2025"]:
+            payload = json.loads((proj_dir / fname).read_text(encoding="utf-8"))
+            merged_08_25.update(payload["por_gobierno"])
+
+        for gid in ("GR_446", "M_301884"):
+            csv_sub = df_csv[(df_csv["anio"] == 2025) & (df_csv["gob_id"] == gid)]
+            json_rows = merged_08_25[gid]
+            self.assertEqual(len(json_rows), csv_sub["cui"].nunique())
+            self.assertAlmostEqual(sum(r[4] for r in json_rows), float(csv_sub["pim"].sum()), places=1)
+            self.assertAlmostEqual(sum(r[5] for r in json_rows), float(csv_sub["devengado"].sum()), places=1)
+
+    def test_build_site_copies_proyectos_json_and_keeps_initial_load_light(self) -> None:
+        proj_dir = DATA_PROCESSED_DIR / "json" / "proyectos"
+        if not proj_dir.exists():
+            self.skipTest("data/processed/json/proyectos/ aún no generado")
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td) / "dist"
+            stats = build_site(out_dir)
+            self.assertTrue((out_dir / "data" / "json" / "proyectos" / "index.json").exists())
+            self.assertTrue((out_dir / "data" / "json" / "proyectos" / "ica_2026.json").exists())
+            self.assertLess(stats["initial_mb"], 3.0, "Carga inicial debe mantenerse <= 3 MB")
+
+
+if __name__ == "__main__":
+    unittest.main()

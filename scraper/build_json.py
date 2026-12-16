@@ -14,11 +14,286 @@ from scraper.config import (
     COMPARATORS_START_YEAR,
     DATA_JSON_DIR,
     DATA_PROCESSED_DIR,
+    DEFAULT_ALERT_MAX_AVANCE_PCT,
+    DEFAULT_ALERT_MIN_PIM_MILLONES,
     FOCAL_DEPARTMENTS,
+    GENERIC_CUI_MAX,
+    GENERIC_CUI_MIN,
+    MAX_PROYECTOS_JSON_BYTES,
 )
 from scraper.transferencias import classify_transferencias_canon
 
 logger = logging.getLogger(__name__)
+
+PROYECTOS_JSON_COLS = [
+    "cui",
+    "nombre",
+    "funcion_cod",
+    "n_funciones",
+    "pim",
+    "devengado",
+    "generico",
+]
+
+
+def is_generic_cui(cui: Any) -> bool:
+    """Clasifica si un código CUI corresponde a un código genérico SIAF (2000xxx-2001xxx).
+
+    En el catálogo SIAF-MEF, los códigos del rango 2000000-2001999 agrupan partidas
+    genéricas institucionales o transversales (como 2001621 'Estudios de pre-inversión',
+    2000634 'Fortalecimiento institucional', 2000270 'Gestión de proyectos') y no un
+    proyecto individual de inversión.
+    """
+    if cui is None or pd.isna(cui):
+        return False
+    s = str(cui).strip()
+    if not s.isdigit():
+        return False
+    num = int(s)
+    return GENERIC_CUI_MIN <= num <= GENERIC_CUI_MAX
+
+
+def is_project_alert(
+    pim: float | None,
+    devengado: float | None,
+    *,
+    generico: bool = False,
+    min_pim_soles: float = DEFAULT_ALERT_MIN_PIM_MILLONES * 1_000_000.0,
+    max_avance_pct: float = DEFAULT_ALERT_MAX_AVANCE_PCT,
+    incluir_genericos: bool = False,
+) -> bool:
+    """Evalúa la alerta 'PIM alto con devengado bajo' sobre un proyecto agregado.
+
+    Reglas:
+    - Excluye códigos genéricos por defecto (salvo ``incluir_genericos=True``).
+    - Requiere ``pim > 0`` y ``pim >= min_pim_soles`` (PIM 0 es 'sin dato', nunca 0 %).
+    - Dispara alerta cuando ``(devengado / pim) * 100 < max_avance_pct``.
+    """
+    if generico and not incluir_genericos:
+        return False
+    if pim is None or devengado is None or pd.isna(pim) or pd.isna(devengado):
+        return False
+    pim_f = float(pim)
+    dev_f = float(devengado)
+    if pim_f <= 0.0 or pim_f < float(min_pim_soles):
+        return False
+    avance_pct = (dev_f / pim_f) * 100.0
+    return avance_pct < float(max_avance_pct)
+
+
+def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
+    """Agrega proyectos_focales.csv a exactamente una fila por gobierno × año × CUI.
+
+    - Suma ``pim`` y ``devengado`` entre todas las funciones de un mismo CUI.
+    - Cuando un CUI tiene más de una función, conserva ``funcion_cod`` y
+      ``funcion_nombre`` de la función con mayor PIM (desempate: mayor devengado,
+      luego menor ``funcion_cod``) y registra ``n_funciones`` y ``multi_funcion``.
+    - Calcula ``avance_pct = devengado / pim * 100`` sin recortar valores > 100 % ni
+      negativos; si ``pim <= 0`` queda ``NaN`` (nunca 0 %).
+    - Clasifica ``generico`` mediante ``is_generic_cui``.
+    """
+    cols_out = [
+        "anio",
+        "dep_code",
+        "gob_id",
+        "cui",
+        "proyecto_nombre",
+        "funcion_cod",
+        "funcion_nombre",
+        "n_funciones",
+        "multi_funcion",
+        "pim",
+        "devengado",
+        "avance_pct",
+        "generico",
+    ]
+    if proyectos is None or proyectos.empty:
+        return pd.DataFrame(columns=cols_out)
+
+    df = proyectos.copy()
+    df["anio"] = pd.to_numeric(df["anio"], errors="coerce").astype("Int64")
+    df = df.dropna(subset=["anio"]).copy()
+    df["anio"] = df["anio"].astype(int)
+    df["dep_code"] = df["dep_code"].astype(str).str.strip().str.zfill(2)
+    df["gob_id"] = df["gob_id"].astype(str).str.strip()
+    df["cui"] = df["cui"].astype(str).str.strip()
+    df["proyecto_nombre"] = df["proyecto_nombre"].fillna("").astype(str).str.strip()
+    df["funcion_cod"] = df["funcion_cod"].fillna("").astype(str).str.strip().str.zfill(2)
+    df["funcion_nombre"] = df["funcion_nombre"].fillna("").astype(str).str.strip()
+    df["pim"] = pd.to_numeric(df["pim"], errors="coerce").fillna(0.0)
+    df["devengado"] = pd.to_numeric(df["devengado"], errors="coerce").fillna(0.0)
+
+    # Primero sumar por (anio, dep_code, gob_id, cui, funcion_cod) por si llegara repetida
+    # la misma función, para determinar con exactitud la función de mayor PIM total.
+    by_func = (
+        df.groupby(
+            ["anio", "dep_code", "gob_id", "cui", "funcion_cod"],
+            as_index=False,
+        )
+        .agg(
+            proyecto_nombre=("proyecto_nombre", "first"),
+            funcion_nombre=("funcion_nombre", "first"),
+            pim=("pim", "sum"),
+            devengado=("devengado", "sum"),
+        )
+    )
+    by_func = by_func.sort_values(
+        ["anio", "dep_code", "gob_id", "cui", "pim", "devengado", "funcion_cod"],
+        ascending=[True, True, True, True, False, False, True],
+    )
+
+    agg = (
+        by_func.groupby(["anio", "dep_code", "gob_id", "cui"], as_index=False, sort=False)
+        .agg(
+            proyecto_nombre=("proyecto_nombre", "first"),
+            funcion_cod=("funcion_cod", "first"),
+            funcion_nombre=("funcion_nombre", "first"),
+            n_funciones=("funcion_cod", "nunique"),
+            pim=("pim", "sum"),
+            devengado=("devengado", "sum"),
+        )
+    )
+    agg["pim"] = agg["pim"].round(2)
+    agg["devengado"] = agg["devengado"].round(2)
+    agg["n_funciones"] = agg["n_funciones"].astype(int)
+    agg["multi_funcion"] = agg["n_funciones"] > 1
+    agg["avance_pct"] = (
+        (agg["devengado"] / agg["pim"].where(agg["pim"] > 0.0)) * 100.0
+    ).round(2)
+    agg["generico"] = agg["cui"].map(is_generic_cui)
+
+    agg = agg.sort_values(
+        ["anio", "dep_code", "gob_id", "pim", "devengado", "cui"],
+        ascending=[True, True, True, False, False, True],
+    ).reset_index(drop=True)
+    return agg[cols_out]
+
+
+def _write_proyectos_partitioned(
+    proyectos_agg: pd.DataFrame,
+    json_dir: Path,
+    max_bytes: int = MAX_PROYECTOS_JSON_BYTES,
+) -> dict[str, int]:
+    """Escribe JSONs compactos de proyectos por región y año bajo json_dir/proyectos/.
+
+    Si una combinación región × año supera ``max_bytes`` (~900 KB), la reparte en
+    partes equilibradas por gobierno (``{slug}_{anio}_p1.json``, ``_p2.json``, ...)
+    para garantizar que ningún archivo supere ~1 MB. Registra el mapa en
+    ``proyectos/index.json``.
+    """
+    proj_dir = json_dir / "proyectos"
+    if proj_dir.exists():
+        for old_file in proj_dir.glob("*.json"):
+            old_file.unlink()
+    proj_dir.mkdir(parents=True, exist_ok=True)
+
+    sizes: dict[str, int] = {}
+    archivos_map: dict[str, list[str]] = {}
+
+    for dep_code, dep_name in FOCAL_DEPARTMENTS.items():
+        slug = dep_name.lower()
+        p_dep = proyectos_agg[proyectos_agg["dep_code"] == dep_code]
+        if p_dep.empty:
+            continue
+        for yr in sorted(int(y) for y in p_dep["anio"].unique()):
+            py = p_dep[p_dep["anio"] == yr]
+            by_gob: dict[str, list[list[Any]]] = {}
+            for gob_id, grp in py.groupby("gob_id", sort=True):
+                by_gob[str(gob_id)] = [
+                    [
+                        str(r.cui),
+                        str(r.proyecto_nombre),
+                        str(r.funcion_cod),
+                        int(r.n_funciones),
+                        round(float(r.pim), 2),
+                        round(float(r.devengado), 2),
+                        1 if bool(r.generico) else 0,
+                    ]
+                    for r in grp.itertuples(index=False)
+                ]
+
+            base_payload = {
+                "dep_code": dep_code,
+                "anio": yr,
+                "cols": PROYECTOS_JSON_COLS,
+                "por_gobierno": by_gob,
+            }
+            raw_bytes = len(
+                json.dumps(base_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            )
+            key = f"{dep_code}_{yr}"
+
+            if raw_bytes <= max_bytes or len(by_gob) <= 1:
+                fname = f"{slug}_{yr}.json"
+                rel_name = f"proyectos/{fname}"
+                sizes[rel_name] = _write_json(proj_dir / fname, base_payload)
+                archivos_map[key] = [fname]
+            else:
+                # Particionar gobiernos en lotes equilibrados <= max_bytes
+                overhead = len(
+                    json.dumps(
+                        {"dep_code": dep_code, "anio": yr, "cols": PROYECTOS_JSON_COLS, "por_gobierno": {}},
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                )
+                gob_sizes = [
+                    (
+                        gid,
+                        len(
+                            json.dumps({gid: rows}, ensure_ascii=False, separators=(",", ":")).encode(
+                                "utf-8"
+                            )
+                        ),
+                    )
+                    for gid, rows in by_gob.items()
+                ]
+                # Ordenar gobiernos de mayor a menor peso y asignar al lote más liviano (LPT)
+                n_parts = max(2, (raw_bytes + max_bytes - 1) // max_bytes)
+                while True:
+                    buckets: list[dict[str, list[list[Any]]]] = [{} for _ in range(n_parts)]
+                    bucket_bytes = [overhead] * n_parts
+                    for gid, gsz in sorted(gob_sizes, key=lambda x: x[1], reverse=True):
+                        idx = min(range(n_parts), key=lambda i: bucket_bytes[i])
+                        buckets[idx][gid] = by_gob[gid]
+                        bucket_bytes[idx] += gsz
+                    if max(bucket_bytes) <= max_bytes or n_parts >= len(by_gob):
+                        break
+                    n_parts += 1
+
+                shard_names: list[str] = []
+                for idx, b_map in enumerate(buckets, start=1):
+                    if not b_map:
+                        continue
+                    fname = f"{slug}_{yr}_p{idx}.json"
+                    rel_name = f"proyectos/{fname}"
+                    payload = {
+                        "dep_code": dep_code,
+                        "anio": yr,
+                        "parte": idx,
+                        "total_partes": len([b for b in buckets if b]),
+                        "cols": PROYECTOS_JSON_COLS,
+                        "por_gobierno": dict(sorted(b_map.items())),
+                    }
+                    sizes[rel_name] = _write_json(proj_dir / fname, payload)
+                    shard_names.append(fname)
+                archivos_map[key] = shard_names
+
+    index_payload = {
+        "cols": PROYECTOS_JSON_COLS,
+        "regla_generico": (
+            f"CUI numérico en rango {GENERIC_CUI_MIN}-{GENERIC_CUI_MAX} "
+            "(códigos genéricos 2000xxx-2001xxx del catálogo SIAF-MEF)"
+        ),
+        "alerta_defecto": {
+            "pim_min_millones": DEFAULT_ALERT_MIN_PIM_MILLONES,
+            "avance_max_pct": DEFAULT_ALERT_MAX_AVANCE_PCT,
+            "incluir_genericos": False,
+        },
+        "archivos": archivos_map,
+    }
+    sizes["proyectos/index.json"] = _write_json(proj_dir / "index.json", index_payload)
+    return sizes
 
 
 def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
@@ -115,8 +390,13 @@ def build_all_json(
     meta_path = processed_dir / "metadata.json"
     metadata = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
 
-    # Limpiar monolitos heredados (reemplazados por cortes/{slug}_{anio}.json)
-    for stale in ("cusco_cortes.json", "ica_cortes.json"):
+    # Limpiar monolitos heredados (cortes monolíticos y proyectos_recientes obsoletos)
+    for stale in (
+        "cusco_cortes.json",
+        "ica_cortes.json",
+        "cusco_proyectos_recientes.json",
+        "ica_proyectos_recientes.json",
+    ):
         stale_path = json_dir / stale
         if stale_path.exists():
             stale_path.unlink()
@@ -357,23 +637,13 @@ def build_all_json(
                 },
             )
 
-        # Proyectos recientes (carga diferida pestaña 6, opcional)
-        if not proyectos.empty:
-            max_year = int(proyectos["anio"].max())
-            p_recent = proyectos[
-                (proyectos["dep_code"] == dep_code) & (proyectos["anio"] >= max_year - 1)
-            ][
-                ["anio", "gob_id", "cui", "proyecto_nombre", "funcion_nombre", "pim", "devengado", "avance_pct"]
-            ].copy()
-            sizes[f"{slug}_proyectos_recientes.json"] = _write_json(
-                json_dir / f"{slug}_proyectos_recientes.json",
-                {
-                    "dep_code": dep_code,
-                    "departamento": dep_name,
-                    "anios": sorted(int(y) for y in p_recent["anio"].unique()),
-                    "proyectos": _clean_records(p_recent),
-                },
-            )
+        # (Los proyectos particionados por región y año se escriben en proyectos/ al final)
+
+    # 5. Proyectos particionados por región y año (pestaña 6, carga diferida, < 1 MB c/u)
+    if not proyectos.empty:
+        proyectos_agg = aggregate_proyectos(proyectos)
+        proj_sizes = _write_proyectos_partitioned(proyectos_agg, json_dir=json_dir)
+        sizes.update(proj_sizes)
 
     total_mb = sum(sizes.values()) / 1e6
     logger.info("JSONs generados en %s (%d archivos, %.2f MB total)", json_dir, len(sizes), total_mb)

@@ -89,9 +89,36 @@ Para evitar exagerar diferencias pequeñas en el mapa distrital:
 - **Gasto per cápita y Canon, regalías y FOCAM (transferencias):** quintiles (5 cuantiles sobre los distritos con dato válido en la región y año seleccionados).
 - **Sin dato:** todos los distritos sin dato válido se muestran en gris claro con rayado diagonal y leyenda explícita.
 
-## 7. Limitaciones y casos borde
+## 7. Pestaña 6 — Proyectos (CUI), códigos genéricos y alertas
+### Agregación por CUI y carga diferida
+- A partir de `data/processed/proyectos_focales.csv` (registros SIAF con `TIPO_ACT_PROY = PROYECTO` de GR Cusco, GR Ica y sus municipalidades, 2012–2026), `scraper/build_json.py` genera una fila única por **gobierno × año × CUI** (`aggregate_proyectos`), sumando `pim` y `devengado` entre todas las funciones asociadas al mismo CUI.
+- Cuando un mismo CUI aparece en más de una función dentro del mismo gobierno y año (**922** casos en 2012–2026; **100** en 2026: 62 en Cusco y 38 en Ica), se conserva el código de la función con **mayor PIM** (desempate por mayor devengado y menor código de función) y se registra el total de funciones sumadas (`n_funciones > 1`).
+- Los archivos se publican en `data/processed/json/proyectos/` con carga diferida al abrir la pestaña y se particionan automáticamente por gobierno cuando una combinación región × año supera ~900 KB, garantizando que ningún JSON supere 1 MB (máximo actual: `cusco_2020.json`, 846,4 KB / 0,867 MB; índice en `proyectos/index.json`).
+- El nombre del proyecto se conserva tal como proviene de la fuente MEF; los rótulos de gobiernos y funciones usan las tablas con tildes del sitio.
+
+### Clasificación de códigos genéricos (`generico`)
+- Se clasifican como **código genérico** (`generico = true`) los CUI numéricos comprendidos en el rango **`2000000–2001999`** (códigos `2000xxx–2001xxx` del catálogo SIAF-MEF), que agrupan partidas institucionales o transversales y no un proyecto individual de inversión (por ejemplo, `2001621` *Estudios de pre-inversión*, `2000634` *Fortalecimiento institucional*, `2000032` *Apoyo a la producción agropecuaria*, `2000270` *Gestión de proyectos*, `2000348` *Obras de emergencia*).
+- **Verificación con los datos reales (2012–2026):** los 27 CUI únicos presentes en `2000000–2001999` son todos genuinamente genéricos (0 falsos positivos) y representan **5.603** de 100.488 filas agregadas (**5,58 %**); en 2026 corresponden a **216** de 6.865 filas (**3,15 %**, 14 CUI únicos).
+- **Alcance y limitación documentada:** fuera del rango `2000xxx–2001xxx` existen códigos heredados anteriores al SNIP (`2002xxx–2017xxx`, p. ej. `2016766` *Iniciativa a la competitividad* o `2017435` *Implementación del servicio de serenazgo*; 156 filas en 2026) y el código reciente `2658446` (*Proyectos para el desarrollo local*, 22 filas en 2026). No se amplía el corte numérico a `2019999` porque en `2017xxx–2018xxx` ya aparecen proyectos individuales con localidad específica (como `2017492` *Reordenamiento y rehabilitación del Valle del Vilcanota*). Ninguno de esos códigos dispara la alerta por defecto en 2025 ni en 2026.
+
+### Alerta «PIM alto con devengado bajo»
+- **Umbrales por defecto (editables en pantalla):**
+  - `PIM ≥ S/ 5 millones` (`5.000.000` soles);
+  - `avance < 50 %` (`devengado / PIM × 100 < 50`, estricto);
+  - **códigos genéricos excluidos por defecto** (con casilla para incluirlos).
+- En el año en curso (`2026`), la alerta se rotula explícitamente **«a la fecha de corte DD-MM-AAAA»** para indicar que refleja ejecución parcial del ejercicio.
+- La pestaña ofrece tanto el detalle del gobierno seleccionado (gráfico de los 10 proyectos con mayor PIM y tabla ordenable/exportable) como una **vista regional de alertas** que agrega conteo, PIM, devengado y listado ordenado por PIM para todos los gobiernos de la región.
+
+### Relación entre suma de proyectos y Genérica 2.6 (inversión)
+- La suma de PIM y devengado de los registros con `TIPO_ACT_PROY = PROYECTO` no coincide de forma exacta con la Genérica `2.6` (*Adquisición de Activos No Financieros*): un proyecto puede ejecutar gasto en otras genéricas (p. ej. `2.3` Bienes y Servicios), mientras que las actividades (`TIPO_ACT_PROY = ACTIVIDAD`) pueden incluir compras de activos en la genérica `2.6` fuera de proyectos.
+- **Verificación en 2025:**
+  - *GR Cusco 2025 (427 CUI):* proyectos PIM S/ 1.017.571.783,00 y devengado S/ 942.781.227,95 frente a Genérica 2.6 PIM S/ 1.036.093.467,00 y devengado S/ 959.858.162,85 (diferencia: −S/ 18.521.684,00 [−1,79 %] en PIM y −S/ 17.076.934,90 [−1,78 %] en devengado).
+  - *M.D. Megantoni 2025 (223 CUI):* proyectos PIM S/ 332.816.060,00 y devengado S/ 285.831.321,14 frente a Genérica 2.6 PIM S/ 332.665.972,00 y devengado S/ 285.818.188,81 (diferencia: +S/ 150.088,00 [+0,05 %] en PIM y +S/ 13.132,33 [+0,00 %] en devengado).
+
+## 8. Limitaciones y casos borde
 - **Población distrital y ajuste de Lima Metropolitana en 2012–2017:** La serie provincial y distrital oficial del INEI comienza en 2018. Para 2012–2017 quedan en blanco (`Sin dato`, sin interpolación) tanto el gasto per cápita distrital como el del GR Lima (`GR_463`), el promedio ponderado nacional de GR y el promedio ponderado de los 10 comparadores en nivel GR (ya que requieren descontar la provincia de Lima `1501`). Los demás 24 GR (incluidos GR Cusco y GR Ica) y los agregados municipales conservan su serie per cápita completa 2012–2026.
 - **Población 2026:** Corresponde a la proyección oficial provisional del INEI al 30 de junio de 2026, sujeta a ajuste cuando se publiquen resultados definitivos del Censo 2025.
-- **Distritos creados después de 2012:** Distritos como Megantoni (primer registro SIAF en 2016), Inkawasi, Villa Virgen, Villa Kintiarina y los cuatro distritos de La Convención creados en 2021 (Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka) no registran ejecución en años previos a su existencia; se presentan como `Sin dato`.
+- **Distritos creados después de 2012:** Distritos como Megantoni (primer registro SIAF en 2016), Inkawasi, Villa Virgen, Villa Kintiarina y los cuatro distritos de La Convención creados en 2021 (Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka) no registran ejecución en años previos a su existencia; se presentan como `Sin dato` o `No existía` (nunca `0 %`).
+- **Casos borde en proyectos:** Un proyecto con `PIM = 0` se reporta con avance `Sin dato` (nunca `0 %` y nunca dispara alerta). Un devengado superior al PIM (avance `> 100 %`, p. ej. CUI `2528108` en Vista Alegre 2022 con `105,6 %`) o un devengado negativo por reversión contable (p. ej. CUI `2713982` en Marcona 2026 con `−81,5 %`) se muestran tal cual provienen del MEF, sin recortarlos.
 - **Corte del año en curso:** Los montos de 2026 corresponden al devengado acumulado a la fecha de corte publicada por el MEF (visible en el encabezado del sitio).
 - **Alcance estrictamente técnico:** El observatorio publica únicamente datos oficiales, sin notas interpretativas ni capa política.
