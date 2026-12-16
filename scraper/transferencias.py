@@ -8,9 +8,48 @@ from pathlib import Path
 
 import pandas as pd
 
-from scraper.config import DEPARTMENTS, FOCAL_DEPARTMENTS, GR_PLIEGO_TO_DEP
+from scraper.config import (
+    CANON_REGALIAS_FOCAM_RECURSOS,
+    DEPARTMENTS,
+    FOCAL_DEPARTMENTS,
+    GR_PLIEGO_TO_DEP,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def normalize_recurso_cod(series: pd.Series) -> pd.Series:
+    """Normaliza códigos de recurso MEF a cadena de 3 dígitos."""
+    return series.fillna("").astype(str).str.strip().str.zfill(3)
+
+
+def is_canon_regalias_focam_code(code: str) -> bool:
+    """Indica si un código de recurso pertenece a canon, regalías o FOCAM."""
+    return str(code).strip().zfill(3) in CANON_REGALIAS_FOCAM_RECURSOS
+
+
+def classify_transferencias_canon(df: pd.DataFrame) -> pd.DataFrame:
+    """Etiqueta cada fila de transferencias Rubro 18 según si es canon/regalías/FOCAM."""
+    if df.empty:
+        out = df.copy()
+        out["es_canon_regalias_focam"] = pd.Series(dtype=bool)
+        out["concepto_nombre"] = pd.Series(dtype=str)
+        out["concepto_grupo"] = pd.Series(dtype=str)
+        return out
+    out = df.copy()
+    out["recurso_cod"] = normalize_recurso_cod(out["recurso_cod"])
+    out["es_canon_regalias_focam"] = out["recurso_cod"].isin(CANON_REGALIAS_FOCAM_RECURSOS)
+    out["concepto_nombre"] = out["recurso_cod"].map(
+        lambda c: CANON_REGALIAS_FOCAM_RECURSOS[c][0]
+        if c in CANON_REGALIAS_FOCAM_RECURSOS
+        else "Otros conceptos del Rubro 18"
+    )
+    out["concepto_grupo"] = out["recurso_cod"].map(
+        lambda c: CANON_REGALIAS_FOCAM_RECURSOS[c][1]
+        if c in CANON_REGALIAS_FOCAM_RECURSOS
+        else "Otros Rubro 18 (excluidos)"
+    )
+    return out
 
 USECOLS_TRANSF = [
     "ANO_PRC",
@@ -64,7 +103,7 @@ def extract_transferencias_year(zip_path: Path, year: int) -> tuple[pd.DataFrame
                 )
                 chunk["PLIEGO"] = chunk["PLIEGO"].fillna("").str.strip().str.zfill(3)
                 chunk["SEC_EJEC"] = chunk["SEC_EJEC"].fillna("").str.strip()
-                chunk["RECURSO"] = chunk["RECURSO"].fillna("").str.strip()
+                chunk["RECURSO"] = chunk["RECURSO"].fillna("").str.strip().str.zfill(3)
                 chunk["RECURSO_NOMBRE"] = chunk["RECURSO_NOMBRE"].fillna("").str.strip()
                 chunk["EJECUTORA_NOMBRE"] = chunk["EJECUTORA_NOMBRE"].fillna("").str.strip()
 

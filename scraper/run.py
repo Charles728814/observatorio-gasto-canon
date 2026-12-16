@@ -27,6 +27,7 @@ import pandas as pd
 from scraper.build_json import build_all_json
 from scraper.config import (
     BASE_IPC_YEAR,
+    CANON_REGALIAS_FOCAM_RECURSOS,
     COMPARATORS_END_YEAR,
     COMPARATORS_START_YEAR,
     DATA_GEO_DIR,
@@ -35,7 +36,9 @@ from scraper.config import (
     DATA_RAW_DIR,
     DEPARTMENTS,
     FOCAL_DEPARTMENTS,
+    GR_PLIEGO_TO_DEP,
     NUM_COMPARATORS,
+    RUBRO18_NOMBRE_OFICIAL,
     SERIES_START_YEAR,
 )
 from scraper.extract_year import YearExtraction, extract_year_from_zip
@@ -47,7 +50,10 @@ from scraper.poblacion import (
     fetch_and_parse_poblacion_departamental,
     fetch_and_parse_poblacion_distrital,
 )
-from scraper.transferencias import extract_transferencias_year
+from scraper.transferencias import (
+    classify_transferencias_canon,
+    extract_transferencias_year,
+)
 from scraper.validators import ValidationError, validate_year_tables
 from scraper.verify_ca import verify_against_consulta_amigable
 
@@ -190,11 +196,81 @@ def _attach_population_and_deflator(
     return res, prom
 
 
+def _attach_canon_transferencias(
+    resumen: pd.DataFrame,
+    transf_focal: pd.DataFrame,
+    transf_dep: pd.DataFrame,
+) -> pd.DataFrame:
+    """Agrega el indicador 'Canon, regalías y FOCAM (transferencias)' acreditadas a resumen_anual_gobiernos."""
+    res = resumen.copy()
+    for col in ("canon_regalias_focam_acreditado", "canon_regalias_focam_per_capita"):
+        if col in res.columns:
+            res = res.drop(columns=[col])
+
+    # Mapa (anio, gob_id) -> monto acreditado (solo conceptos de canon, regalías y FOCAM)
+    gob_map: dict[tuple[int, str], float] = {}
+    years_with_transf: set[int] = set()
+
+    if not transf_dep.empty:
+        td = classify_transferencias_canon(transf_dep)
+        years_with_transf.update(int(y) for y in td["anio"].unique())
+        td_canon = td[td["es_canon_regalias_focam"]].copy()
+        dep_to_pliego = {dep: pliego for pliego, dep in GR_PLIEGO_TO_DEP.items()}
+        grp_dep = td_canon.groupby(["anio", "dep_code", "nivel"], as_index=False)[
+            "monto_acreditado"
+        ].sum()
+        for r in grp_dep.itertuples(index=False):
+            y = int(r.anio)
+            dep = str(r.dep_code).zfill(2)
+            val = round(float(r.monto_acreditado), 2)
+            if r.nivel == "R":
+                pliego = dep_to_pliego.get(dep)
+                if pliego:
+                    gob_map[(y, f"GR_{pliego}")] = val
+            elif r.nivel == "M":
+                gob_map[(y, f"MDEP_{dep}")] = val
+
+    if not transf_focal.empty:
+        tf = classify_transferencias_canon(transf_focal)
+        years_with_transf.update(int(y) for y in tf["anio"].unique())
+        tf_canon = tf[(tf["es_canon_regalias_focam"]) & (tf["nivel"] == "M")].copy()
+        grp_f = tf_canon.groupby(["anio", "gob_id"], as_index=False)["monto_acreditado"].sum()
+        for r in grp_f.itertuples(index=False):
+            gob_map[(int(r.anio), str(r.gob_id))] = round(float(r.monto_acreditado), 2)
+
+    vals: list[float | None] = []
+    for r in res.itertuples(index=False):
+        y = int(r.anio)
+        if y not in years_with_transf or bool(getattr(r, "es_regimen_especial", False)):
+            vals.append(None)
+        elif r.nivel in ("R", "M_DEP") or (
+            r.nivel == "M" and str(r.dep_code).zfill(2) in FOCAL_DEPARTMENTS
+        ):
+            vals.append(gob_map.get((y, str(r.gob_id)), 0.0))
+        else:
+            vals.append(None)
+
+    res["canon_regalias_focam_acreditado"] = pd.Series(vals, dtype="float64").round(2)
+    pob_num = pd.to_numeric(res.get("poblacion"), errors="coerce")
+    res["canon_regalias_focam_per_capita"] = (
+        res["canon_regalias_focam_acreditado"] / pob_num.where(pob_num > 0)
+    ).round(2)
+    return res
+
+
 def _build_comparadores(
     resumen: pd.DataFrame,
     transf_dep: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Identifica los 10 departamentos con mayor Rubro 18 acumulado 2012-2025 (excl. Cusco e Ica)."""
+    """Identifica los 10 departamentos con mayores transferencias acreditadas 2012-2025 de
+    canon, regalías y FOCAM (excl. Cusco e Ica; excl. renta de aduanas, participaciones y fondos).
+    """
+    if transf_dep is None or transf_dep.empty:
+        raise ValidationError(
+            "No hay datos de transferencias departamentales para calcular los comparadores "
+            "de canon, regalías y FOCAM (no se admite respaldo por Rubro 18 completo)."
+        )
+
     sub = resumen[
         (resumen["anio"] >= COMPARATORS_START_YEAR)
         & (resumen["anio"] <= COMPARATORS_END_YEAR)
@@ -209,31 +285,52 @@ def _build_comparadores(
             devengado_total_2012_2025=("devengado", "sum"),
         )
     )
-    if not transf_dep.empty:
-        t_sub = transf_dep[
-            (transf_dep["anio"] >= COMPARATORS_START_YEAR)
-            & (transf_dep["anio"] <= COMPARATORS_END_YEAR)
-        ]
-        t_agg = (
-            t_sub.groupby("dep_code", as_index=False)["monto_acreditado"]
-            .sum()
-            .rename(columns={"monto_acreditado": "rubro18_transferido_2012_2025"})
-        )
-        agg = agg.merge(t_agg, on="dep_code", how="left")
-    else:
-        agg["rubro18_transferido_2012_2025"] = None
+
+    td = classify_transferencias_canon(transf_dep)
+    td["dep_code"] = td["dep_code"].astype(str).str.strip().str.zfill(2)
+    t_sub = td[
+        (td["anio"] >= COMPARATORS_START_YEAR)
+        & (td["anio"] <= COMPARATORS_END_YEAR)
+    ]
+    t_all = (
+        t_sub.groupby("dep_code", as_index=False)["monto_acreditado"]
+        .sum()
+        .rename(columns={"monto_acreditado": "rubro18_transferido_2012_2025"})
+    )
+    t_canon = (
+        t_sub[t_sub["es_canon_regalias_focam"]]
+        .groupby("dep_code", as_index=False)["monto_acreditado"]
+        .sum()
+        .rename(columns={"monto_acreditado": "canon_regalias_focam_2012_2025"})
+    )
+    t_aduanas = (
+        t_sub[t_sub["recurso_cod"] == "352"]
+        .groupby("dep_code", as_index=False)["monto_acreditado"]
+        .sum()
+        .rename(columns={"monto_acreditado": "renta_aduanas_2012_2025"})
+    )
+
+    agg = agg.merge(t_canon, on="dep_code", how="left")
+    agg = agg.merge(t_all, on="dep_code", how="left")
+    agg = agg.merge(t_aduanas, on="dep_code", how="left")
+    agg["canon_regalias_focam_2012_2025"] = agg["canon_regalias_focam_2012_2025"].fillna(0.0)
+    agg["renta_aduanas_2012_2025"] = agg["renta_aduanas_2012_2025"].fillna(0.0)
 
     agg["es_focal"] = agg["dep_code"].isin(FOCAL_DEPARTMENTS.keys())
-    agg = agg.sort_values("rubro18_devengado_2012_2025", ascending=False).reset_index(drop=True)
-    agg["ranking_nacional_rubro18"] = agg.index + 1
+    agg = agg.sort_values(
+        ["canon_regalias_focam_2012_2025", "dep_code"], ascending=[False, True]
+    ).reset_index(drop=True)
+    agg["ranking_nacional_canon"] = agg.index + 1
 
     non_focal = agg[~agg["es_focal"]].head(NUM_COMPARATORS)["dep_code"].tolist()
     agg["es_comparador"] = agg["dep_code"].isin(non_focal)
     for col in (
+        "canon_regalias_focam_2012_2025",
+        "rubro18_transferido_2012_2025",
+        "renta_aduanas_2012_2025",
         "rubro18_devengado_2012_2025",
         "rubro18_pim_2012_2025",
         "devengado_total_2012_2025",
-        "rubro18_transferido_2012_2025",
     ):
         if col in agg.columns:
             agg[col] = pd.to_numeric(agg[col], errors="coerce").round(2)
@@ -241,6 +338,82 @@ def _build_comparadores(
         agg["rubro18_devengado_2012_2025"] / agg["devengado_total_2012_2025"] * 100.0
     ).round(2)
     return agg
+
+
+def _build_promedios_comparadores(
+    resumen: pd.DataFrame,
+    comparadores: pd.DataFrame,
+) -> pd.DataFrame:
+    """Calcula promedios ponderados y medianas anuales de los 10 departamentos comparadores por nivel."""
+    comp_deps = set(
+        comparadores[comparadores["es_comparador"] == True]["dep_code"].astype(str).str.zfill(2)
+    )
+    sub = resumen[
+        (resumen["nivel"].isin(["R", "M_DEP"]))
+        & (resumen["dep_code"].astype(str).str.zfill(2).isin(comp_deps))
+        & (~resumen["es_regimen_especial"].fillna(False))
+    ].copy()
+
+    rows: list[dict[str, Any]] = []
+    for (anio, nivel), grp in sub.groupby(["anio", "nivel"]):
+        pim = float(grp["pim"].sum())
+        dev = float(grp["devengado"].sum())
+        pia = float(grp["pia"].sum())
+        cert = float(grp["certificado"].sum())
+        inv_pim = float(grp["inversion_pim"].sum())
+        inv_dev = float(grp["inversion_devengado"].sum())
+        r18_pim = float(grp["rubro18_pim"].sum())
+        r18_dev = float(grp["rubro18_devengado"].sum())
+        pob = float(pd.to_numeric(grp["poblacion"], errors="coerce").dropna().sum())
+        canon_tr = float(
+            pd.to_numeric(grp.get("canon_regalias_focam_acreditado"), errors="coerce")
+            .dropna()
+            .sum()
+        )
+        av_valid = grp["avance_pct"].dropna()
+        pc_valid = grp["gasto_per_capita"].dropna()
+        inv_valid = grp["participacion_inversion_pct"].dropna()
+        rows.append(
+            {
+                "anio": int(anio),
+                "nivel": nivel,
+                "ambito": (
+                    "10 departamentos comparadores – Gobiernos Regionales"
+                    if nivel == "R"
+                    else "10 departamentos comparadores – Agregado municipal"
+                ),
+                "n_departamentos": int(grp["dep_code"].nunique()),
+                "pia": round(pia, 2),
+                "pim": round(pim, 2),
+                "certificado": round(cert, 2),
+                "devengado": round(dev, 2),
+                "inversion_pim": round(inv_pim, 2),
+                "inversion_devengado": round(inv_dev, 2),
+                "rubro18_pim": round(r18_pim, 2),
+                "rubro18_devengado": round(r18_dev, 2),
+                "canon_regalias_focam_acreditado": round(canon_tr, 2),
+                "avance_ponderado_pct": round(dev / pim * 100.0, 2) if pim > 0 else None,
+                "avance_promedio_simple_pct": round(float(av_valid.mean()), 2)
+                if not av_valid.empty
+                else None,
+                "avance_mediana_pct": round(float(av_valid.median()), 2)
+                if not av_valid.empty
+                else None,
+                "participacion_inversion_pct": round(inv_dev / dev * 100.0, 2)
+                if dev > 0
+                else None,
+                "participacion_inversion_mediana_pct": round(float(inv_valid.median()), 2)
+                if not inv_valid.empty
+                else None,
+                "peso_rubro18_pct": round(r18_dev / dev * 100.0, 2) if dev > 0 else None,
+                "poblacion": int(pob) if pob > 0 else None,
+                "gasto_per_capita": round(dev / pob, 2) if pob > 0 else None,
+                "gasto_per_capita_mediana": round(float(pc_valid.median()), 2)
+                if not pc_valid.empty
+                else None,
+            }
+        )
+    return pd.DataFrame(rows).sort_values(["anio", "nivel"]).reset_index(drop=True)
 
 
 def _build_correspondencia(
@@ -550,8 +723,9 @@ def process_years(
         years_set,
     )
 
-    # Enriquecer con población INEI y soles constantes 2025 (IPC BCRP)
+    # Enriquecer con población INEI, soles constantes 2025 (IPC BCRP) y transferencias de canon/regalías/FOCAM
     merged_res, merged_prom = _attach_population_and_deflator(merged_res, merged_prom, processed_dir)
+    merged_res = _attach_canon_transferencias(merged_res, merged_tf, merged_td)
 
     # Ordenar tablas para diffs limpios en git
     merged_res = merged_res.sort_values(["anio", "nivel", "dep_code", "gob_id"]).reset_index(drop=True)
@@ -567,8 +741,9 @@ def process_years(
     if not merged_td.empty:
         merged_td = merged_td.sort_values(["anio", "dep_code", "nivel", "recurso_cod"]).reset_index(drop=True)
 
-    # Comparadores (2012-2025) y correspondencia MEF <-> INEI
+    # Comparadores (2012-2025 por canon, regalías y FOCAM), promedios comparadores y correspondencia
     comparadores = _build_comparadores(merged_res, merged_td)
+    prom_comparadores = _build_promedios_comparadores(merged_res, comparadores)
     corresp = _build_correspondencia(merged_res, new_ent, processed_dir)
 
     # Metadatos globales
@@ -589,6 +764,17 @@ def process_years(
         "actualizado_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "regiones_focales": FOCAL_DEPARTMENTS,
         "comparadores_canon": comparadores[comparadores["es_comparador"] == True]["departamento"].tolist(),
+        "criterio_comparadores": (
+            f"Top {NUM_COMPARATORS} departamentos por transferencias acreditadas acumuladas "
+            f"{COMPARATORS_START_YEAR}-{COMPARATORS_END_YEAR} de canon, regalías y FOCAM "
+            "(excluye Cusco e Ica; excluye renta de aduanas, participaciones, fondos, "
+            "Plan de Incentivos y saldos)."
+        ),
+        "rubro18_nombre_oficial": RUBRO18_NOMBRE_OFICIAL,
+        "conceptos_canon_regalias_focam": [
+            {"codigo": k, "nombre": v[0], "grupo": v[1]}
+            for k, v in CANON_REGALIAS_FOCAM_RECURSOS.items()
+        ],
         "nota_mml": "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio nacional de Gobiernos Regionales.",
         "nota_mancomunidades": "Las Mancomunidades Regionales (sector 98) y Mancomunidades Municipales (SEC_EJEC 35xxxx) se excluyen de los conteos y promedios de GR y municipalidades.",
         "cortes_por_anio": cutoffs,
@@ -600,6 +786,7 @@ def process_years(
         tables_to_write = {
             TABLE_FILES["resumen_anual_gobiernos"]: merged_res,
             TABLE_FILES["promedios_nacionales"]: merged_prom,
+            "promedios_comparadores.csv": prom_comparadores,
             TABLE_FILES["gasto_funcion"]: merged_func,
             TABLE_FILES["gasto_generica"]: merged_gen,
             TABLE_FILES["gasto_fuente_rubro"]: merged_fr,
@@ -637,6 +824,71 @@ def process_years(
         "validations": validations,
         "json_files": len(json_sizes),
         "latest_cutoff": latest_cutoff,
+    }
+
+
+def rebuild_derived_tables(processed_dir: Path = DATA_PROCESSED_DIR) -> dict[str, Any]:
+    """Recalcula tablas derivadas (comparadores, promedios comparadores, canon en resumen, metadata y JSONs)
+    directamente desde los CSV existentes sin redescargar ZIPs del MEF. Usa las mismas reglas que process_years.
+    """
+    resumen = _read_existing_csv(
+        processed_dir / TABLE_FILES["resumen_anual_gobiernos"],
+        dtype={"codigo_mef": str, "ubigeo": str, "dep_code": str},
+    )
+    promedios = _read_existing_csv(processed_dir / TABLE_FILES["promedios_nacionales"])
+    transf_f = _read_existing_csv(
+        processed_dir / TABLE_FILES["transferencias_rubro18"],
+        dtype={"dep_code": str, "recurso_cod": str},
+    )
+    transf_d = _read_existing_csv(
+        processed_dir / TABLE_FILES["transferencias_rubro18_dep"],
+        dtype={"dep_code": str, "recurso_cod": str},
+    )
+
+    resumen, promedios = _attach_population_and_deflator(resumen, promedios, processed_dir)
+    resumen = _attach_canon_transferencias(resumen, transf_f, transf_d)
+    resumen = resumen.sort_values(["anio", "nivel", "dep_code", "gob_id"]).reset_index(drop=True)
+    promedios = promedios.sort_values(["anio", "nivel"]).reset_index(drop=True)
+
+    comparadores = _build_comparadores(resumen, transf_d)
+    prom_comparadores = _build_promedios_comparadores(resumen, comparadores)
+
+    meta_path = processed_dir / "metadata.json"
+    metadata = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    metadata["comparadores_canon"] = comparadores[comparadores["es_comparador"] == True]["departamento"].tolist()
+    metadata["criterio_comparadores"] = (
+        f"Top {NUM_COMPARATORS} departamentos por transferencias acreditadas acumuladas "
+        f"{COMPARATORS_START_YEAR}-{COMPARATORS_END_YEAR} de canon, regalías y FOCAM "
+        "(excluye Cusco e Ica; excluye renta de aduanas, participaciones, fondos, "
+        "Plan de Incentivos y saldos)."
+    )
+    metadata["rubro18_nombre_oficial"] = RUBRO18_NOMBRE_OFICIAL
+    metadata["conceptos_canon_regalias_focam"] = [
+        {"codigo": k, "nombre": v[0], "grupo": v[1]}
+        for k, v in CANON_REGALIAS_FOCAM_RECURSOS.items()
+    ]
+
+    staging = Path(tempfile.mkdtemp(prefix=".staging_", dir=processed_dir))
+    try:
+        for fname, df in (
+            (TABLE_FILES["resumen_anual_gobiernos"], resumen),
+            (TABLE_FILES["promedios_nacionales"], promedios),
+            ("promedios_comparadores.csv", prom_comparadores),
+            ("comparadores_canon.csv", comparadores),
+        ):
+            df.to_csv(staging / fname, index=False, encoding="utf-8")
+        (staging / "metadata.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        for item in staging.iterdir():
+            shutil.move(str(item), str(processed_dir / item.name))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+    sizes = build_all_json(processed_dir=processed_dir, json_dir=processed_dir / "json")
+    return {
+        "comparadores": metadata["comparadores_canon"],
+        "json_files": len(sizes),
     }
 
 
@@ -680,6 +932,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backfill", help="Rango inicial de años cerrados (ej. 2012-2025)")
     parser.add_argument("--build-static", action="store_true", help="Descargar/procesar población INEI, IPC BCRP y límites IDEP")
     parser.add_argument("--build-json", action="store_true", help="Reconstruir JSON compactos desde CSVs")
+    parser.add_argument("--rebuild-derived", action="store_true", help="Recalcular comparadores, promedios comparadores, indicador canon y JSONs desde CSVs")
     parser.add_argument("--verify-ca", action="store_true", help="Contrastar 2025 y 2026 contra Consulta Amigable")
     parser.add_argument("--force", action="store_true", help="Forzar redescarga aunque exista caché local")
     parser.add_argument("--skip-transferencias", action="store_true", help="Omitir descarga de Transferencias")
@@ -719,6 +972,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             logger.info("Corrida incremental completada: %s (corte=%s)", res["years_processed"], res["latest_cutoff"])
 
+        if args.rebuild_derived:
+            res = rebuild_derived_tables()
+            logger.info("Tablas derivadas reconstruidas: comparadores=%s (%d JSONs)", res["comparadores"], res["json_files"])
+
         if args.build_json:
             sizes = build_all_json()
             logger.info("JSONs reconstruidos: %d archivos", len(sizes))
@@ -741,7 +998,7 @@ def main(argv: list[str] | None = None) -> int:
             if not rep["todo_ok"]:
                 logger.warning("Algunas verificaciones tienen diferencia > S/ 1.00")
 
-        if not any([args.build_static, args.backfill, args.year, args.build_json, args.verify_ca]):
+        if not any([args.build_static, args.backfill, args.year, args.rebuild_derived, args.build_json, args.verify_ca]):
             parser.print_help()
             return 1
         return 0

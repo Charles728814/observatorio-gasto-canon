@@ -129,6 +129,35 @@ COMPARATORS_END_YEAR = 2025
 NUM_COMPARATORS = 10
 BASE_IPC_YEAR = 2025
 
+# Nombre oficial del Rubro 18 en SIAF-MEF (nunca rotular como "canon" a secas).
+RUBRO18_NOMBRE_OFICIAL = (
+    "Canon y sobrecanon, regalías, renta de aduanas y participaciones"
+)
+
+# Conceptos de transferencias acreditadas (Rubro 18) que conforman el indicador
+# "Canon, regalías y FOCAM (transferencias)" y el ranking de departamentos comparadores.
+# Mapeo: codigo_recurso (3 dígitos) -> (nombre_legible, grupo_concepto).
+# Quedan fuera explícitamente: Renta de Aduanas (352), Plan de Incentivos (507),
+# FONCOR (892), Participaciones (FONIPREL 395, COFIDE 292, FIDT 876, FED 667,
+# Ley 15686 478, Seguridad Ciudadana 495, BOI 500, FORSUR 449, PMM 451,
+# Fondo Igualdad 455, Utilidades Mineras 009), Fondos (FONIE 529, Mi Riego 524,
+# Desastres 815, APP 695), Fideicomiso Regional (407) y Saldos (459).
+CANON_REGALIAS_FOCAM_RECURSOS: dict[str, tuple[str, str]] = {
+    "090": ("Canon minero", "Canon minero"),
+    "363": ("Canon gasífero – Regalías", "Canon gasífero"),
+    "232": ("Canon gasífero – Renta", "Canon gasífero"),
+    "353": ("Canon y sobrecanon petrolero", "Canon petrolero"),
+    "556": ("Canon y sobrecanon – Impuesto a la renta", "Canon petrolero"),
+    "230": ("Canon hidroenergético", "Canon hidroenergético"),
+    "231": ("Canon pesquero – Impuesto a la renta", "Canon pesquero"),
+    "355": ("Canon pesquero – Derechos de pesca", "Canon pesquero"),
+    "354": ("Canon forestal", "Canon forestal"),
+    "406": ("Canon regional", "Canon regional"),
+    "208": ("Regalía minera", "Regalías"),
+    "733": ("Regalía contractual", "Regalías"),
+    "209": ("FOCAM – Fondo de Desarrollo de Camisea", "FOCAM"),
+}
+
 MONTH_COLUMNS = [
     ("MONTO_DEVENGADO_ENERO", 1),
     ("MONTO_DEVENGADO_FEBRERO", 2),

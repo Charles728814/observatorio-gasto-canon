@@ -12,10 +12,18 @@ from pathlib import Path
 
 import pandas as pd
 
-from scraper.config import DATA_PROCESSED_DIR, FOCAL_DEPARTMENTS, GR_PLIEGO_TO_DEP
+from scraper.config import (
+    CANON_REGALIAS_FOCAM_RECURSOS,
+    DATA_PROCESSED_DIR,
+    DEPARTMENTS,
+    FOCAL_DEPARTMENTS,
+    GR_PLIEGO_TO_DEP,
+)
 from scraper.extract_year import classify_muni_type, extract_year_from_zip
 from scraper.geo_idep import _simplify_geojson
 from scraper.mef_client import MefDatosAbiertosClient
+from scraper.run import _build_comparadores
+from scraper.transferencias import classify_transferencias_canon, is_canon_regalias_focam_code
 from scraper.validators import ValidationError, validate_year_tables
 
 
@@ -478,6 +486,72 @@ class TestScraperExtractionAndValidation(unittest.TestCase):
         ring = simp["features"][0]["geometry"]["coordinates"][0]
         self.assertLessEqual(len(ring), 5)
 
+    def test_comparadores_exclude_renta_de_aduanas_callao(self) -> None:
+        """Garantiza que Callao no pueda entrar al top 10 por renta de aduanas, participaciones ni fondos."""
+        # Verificar filtro de códigos excluidos vs incluidos
+        for excluded in ("352", "507", "892", "395", "292", "876", "667", "529", "524", "459", "695", "407"):
+            self.assertFalse(is_canon_regalias_focam_code(excluded), f"Código {excluded} debería quedar excluido")
+        for included in ("090", "363", "232", "353", "556", "230", "231", "355", "354", "406", "208", "733", "209"):
+            self.assertTrue(is_canon_regalias_focam_code(included), f"Código {included} debería incluirse")
+
+        # Construir resumen sintético de 13 departamentos (Cusco, Ica, Callao + 10 mineros/gasíferos)
+        dep_list = ["08", "11", "07", "02", "04", "20", "23", "18", "13", "06", "15", "03", "21"]
+        res_rows = []
+        transf_rows = []
+        for idx, dep in enumerate(dep_list):
+            res_rows.append(
+                {
+                    "anio": 2024,
+                    "nivel": "R",
+                    "dep_code": dep,
+                    "departamento": DEPARTMENTS[dep],
+                    "es_regimen_especial": False,
+                    "rubro18_devengado": 9_000_000_000.0 if dep == "07" else 500_000_000.0,
+                    "rubro18_pim": 9_500_000_000.0 if dep == "07" else 600_000_000.0,
+                    "devengado": 10_000_000_000.0,
+                }
+            )
+            if dep == "07":
+                # Callao: S/ 7 500 M en Renta de Aduanas + Plan de Incentivos + FONCOR, solo S/ 10 M en canon pesquero
+                transf_rows.extend(
+                    [
+                        {"anio": 2024, "dep_code": "07", "nivel": "R", "recurso_cod": "352", "recurso_nombre": "RENTA DE ADUANAS", "monto_acreditado": 7_500_000_000.0},
+                        {"anio": 2024, "dep_code": "07", "nivel": "M", "recurso_cod": "507", "recurso_nombre": "PLAN DE INCENTIVOS", "monto_acreditado": 1_200_000_000.0},
+                        {"anio": 2024, "dep_code": "07", "nivel": "R", "recurso_cod": "892", "recurso_nombre": "FONCOR", "monto_acreditado": 800_000_000.0},
+                        {"anio": 2024, "dep_code": "07", "nivel": "R", "recurso_cod": "231", "recurso_nombre": "CANON PESQUERO", "monto_acreditado": 10_000_000.0},
+                    ]
+                )
+            else:
+                transf_rows.append(
+                    {
+                        "anio": 2024,
+                        "dep_code": dep,
+                        "nivel": "R",
+                        "recurso_cod": "090",
+                        "recurso_nombre": "CANON MINERO",
+                        "monto_acreditado": float((20 - idx) * 100_000_000.0),
+                    }
+                )
+
+        df_res = pd.DataFrame(res_rows)
+        df_td = pd.DataFrame(transf_rows)
+
+        # Sin transferencias debe fallar (nunca volver al Rubro 18 completo)
+        with self.assertRaises(ValidationError):
+            _build_comparadores(df_res, pd.DataFrame())
+
+        comp = _build_comparadores(df_res, df_td)
+        selected = comp[comp["es_comparador"] == True]
+        self.assertEqual(len(selected), 10)
+        self.assertNotIn("07", set(selected["dep_code"]))
+        self.assertNotIn("08", set(selected["dep_code"]))
+        self.assertNotIn("11", set(selected["dep_code"]))
+
+        callao = comp[comp["dep_code"] == "07"].iloc[0]
+        self.assertAlmostEqual(float(callao["canon_regalias_focam_2012_2025"]), 10_000_000.0)
+        self.assertAlmostEqual(float(callao["renta_aduanas_2012_2025"]), 7_500_000_000.0)
+        self.assertFalse(bool(callao["es_comparador"]))
+
 
 class TestProcessedDataIntegrity(unittest.TestCase):
     """Pruebas sobre los datos reales publicados en data/processed/ (si ya existen)."""
@@ -514,11 +588,41 @@ class TestProcessedDataIntegrity(unittest.TestCase):
             gj = json.loads(gp.read_text(encoding="utf-8"))
             self.assertEqual(len(gj["features"]), expected)
 
-        # Comparadores: exactamente 10 departamentos, excluidos Cusco e Ica
+        # Comparadores: exactamente 10 departamentos, excluidos Cusco, Ica y Callao (renta de aduanas)
         comp = pd.read_csv(DATA_PROCESSED_DIR / "comparadores_canon.csv", dtype={"dep_code": str})
         selected = comp[comp["es_comparador"] == True]
         self.assertEqual(len(selected), 10)
         self.assertFalse(set(selected["dep_code"]) & set(FOCAL_DEPARTMENTS.keys()))
+        self.assertNotIn("07", set(selected["dep_code"]), "Callao no debe entrar por renta de aduanas")
+        self.assertIn("canon_regalias_focam_2012_2025", comp.columns)
+        # Orden estricto descendente por canon_regalias_focam_2012_2025
+        vals = comp["canon_regalias_focam_2012_2025"].tolist()
+        self.assertEqual(vals, sorted(vals, reverse=True))
+
+        # Promedios de comparadores presentes y con 10 departamentos
+        prom_comp_path = DATA_PROCESSED_DIR / "promedios_comparadores.csv"
+        self.assertTrue(prom_comp_path.exists())
+        prom_comp = pd.read_csv(prom_comp_path)
+        self.assertTrue((prom_comp["n_departamentos"] == 10).all())
+
+        # Indicador canon_regalias_focam_acreditado presente y positivo en GR y MDEP focales
+        self.assertIn("canon_regalias_focam_acreditado", df.columns)
+        for gid in ("GR_446", "GR_449", "MDEP_08", "MDEP_11"):
+            val = float(df[(df["anio"] == 2026) & (df["gob_id"] == gid)]["canon_regalias_focam_acreditado"].iloc[0])
+            self.assertGreater(val, 0.0, f"{gid} debería tener transferencias canon/regalías/FOCAM > 0 en 2026")
+
+        # Carga inicial de JSONs (resumen_nacional + catalogo_gobiernos) bien por debajo de 1,5 MB
+        # y sin cortes monolíticos (> 1 MB)
+        jdir = DATA_PROCESSED_DIR / "json"
+        init_bytes = (
+            (jdir / "resumen_nacional.json").stat().st_size
+            + (jdir / "catalogo_gobiernos.json").stat().st_size
+        )
+        self.assertLess(init_bytes, 1_500_000, f"JSON inicial pesa {init_bytes/1e6:.2f} MB")
+        for cp in (jdir / "cortes").glob("*.json"):
+            self.assertLess(cp.stat().st_size, 1_000_000, f"Corte excede 1 MB: {cp.name}")
+        self.assertFalse((jdir / "cusco_cortes.json").exists())
+        self.assertFalse((jdir / "ica_cortes.json").exists())
 
 
 if __name__ == "__main__":
