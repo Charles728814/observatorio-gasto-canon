@@ -25,7 +25,7 @@
   ],
   "anio_en_curso": 2026,
   "fecha_corte_ultimo_anio": "2026-12-15",
-  "actualizado_utc": "2026-12-16 04:54 UTC",
+  "actualizado_utc": "2026-12-16 15:22 UTC",
   "regiones_focales": {
     "08": "CUSCO",
     "11": "ICA"
@@ -41,6 +41,75 @@
     "LIMA",
     "APURIMAC",
     "PUNO"
+  ],
+  "criterio_comparadores": "Top 10 departamentos por transferencias acreditadas acumuladas 2012-2025 de canon, regalías y FOCAM (excluye Cusco e Ica; excluye renta de aduanas, participaciones, fondos, Plan de Incentivos y saldos).",
+  "rubro18_nombre_oficial": "Canon y sobrecanon, regalías, renta de aduanas y participaciones",
+  "conceptos_canon_regalias_focam": [
+    {
+      "codigo": "090",
+      "nombre": "Canon minero",
+      "grupo": "Canon minero"
+    },
+    {
+      "codigo": "363",
+      "nombre": "Canon gasífero – Regalías",
+      "grupo": "Canon gasífero"
+    },
+    {
+      "codigo": "232",
+      "nombre": "Canon gasífero – Renta",
+      "grupo": "Canon gasífero"
+    },
+    {
+      "codigo": "353",
+      "nombre": "Canon y sobrecanon petrolero",
+      "grupo": "Canon petrolero"
+    },
+    {
+      "codigo": "556",
+      "nombre": "Canon y sobrecanon – Impuesto a la renta",
+      "grupo": "Canon petrolero"
+    },
+    {
+      "codigo": "230",
+      "nombre": "Canon hidroenergético",
+      "grupo": "Canon hidroenergético"
+    },
+    {
+      "codigo": "231",
+      "nombre": "Canon pesquero – Impuesto a la renta",
+      "grupo": "Canon pesquero"
+    },
+    {
+      "codigo": "355",
+      "nombre": "Canon pesquero – Derechos de pesca",
+      "grupo": "Canon pesquero"
+    },
+    {
+      "codigo": "354",
+      "nombre": "Canon forestal",
+      "grupo": "Canon forestal"
+    },
+    {
+      "codigo": "406",
+      "nombre": "Canon regional",
+      "grupo": "Canon regional"
+    },
+    {
+      "codigo": "208",
+      "nombre": "Regalía minera",
+      "grupo": "Regalías"
+    },
+    {
+      "codigo": "733",
+      "nombre": "Regalía contractual",
+      "grupo": "Regalías"
+    },
+    {
+      "codigo": "209",
+      "nombre": "FOCAM – Fondo de Desarrollo de Camisea",
+      "grupo": "FOCAM"
+    }
   ],
   "nota_mml": "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio nacional de Gobiernos Regionales. En consistencia con esa exclusión, el denominador poblacional del GR Lima (Pliego 463, Lima Provincias) y del promedio ponderado nacional de GR (25 GR) descuenta la provincia de Lima (ubigeo 1501, Lima Metropolitana) según la serie provincial INEI 2018-2026 (2012-2017 queda sin dato, sin interpolar).",
   "nota_mancomunidades": "Las Mancomunidades Regionales (sector 98) y Mancomunidades Municipales (SEC_EJEC 35xxxx) se excluyen de los conteos y promedios de GR y municipalidades.",
@@ -165,74 +234,5 @@
       "transferencias_archivo": "2026-Transferencias.zip",
       "transferencias_fecha_corte": "2026-12-15"
     }
-  },
-  "criterio_comparadores": "Top 10 departamentos por transferencias acreditadas acumuladas 2012-2025 de canon, regalías y FOCAM (excluye Cusco e Ica; excluye renta de aduanas, participaciones, fondos, Plan de Incentivos y saldos).",
-  "rubro18_nombre_oficial": "Canon y sobrecanon, regalías, renta de aduanas y participaciones",
-  "conceptos_canon_regalias_focam": [
-    {
-      "codigo": "090",
-      "nombre": "Canon minero",
-      "grupo": "Canon minero"
-    },
-    {
-      "codigo": "363",
-      "nombre": "Canon gasífero – Regalías",
-      "grupo": "Canon gasífero"
-    },
-    {
-      "codigo": "232",
-      "nombre": "Canon gasífero – Renta",
-      "grupo": "Canon gasífero"
-    },
-    {
-      "codigo": "353",
-      "nombre": "Canon y sobrecanon petrolero",
-      "grupo": "Canon petrolero"
-    },
-    {
-      "codigo": "556",
-      "nombre": "Canon y sobrecanon – Impuesto a la renta",
-      "grupo": "Canon petrolero"
-    },
-    {
-      "codigo": "230",
-      "nombre": "Canon hidroenergético",
-      "grupo": "Canon hidroenergético"
-    },
-    {
-      "codigo": "231",
-      "nombre": "Canon pesquero – Impuesto a la renta",
-      "grupo": "Canon pesquero"
-    },
-    {
-      "codigo": "355",
-      "nombre": "Canon pesquero – Derechos de pesca",
-      "grupo": "Canon pesquero"
-    },
-    {
-      "codigo": "354",
-      "nombre": "Canon forestal",
-      "grupo": "Canon forestal"
-    },
-    {
-      "codigo": "406",
-      "nombre": "Canon regional",
-      "grupo": "Canon regional"
-    },
-    {
-      "codigo": "208",
-      "nombre": "Regalía minera",
-      "grupo": "Regalías"
-    },
-    {
-      "codigo": "733",
-      "nombre": "Regalía contractual",
-      "grupo": "Regalías"
-    },
-    {
-      "codigo": "209",
-      "nombre": "FOCAM – Fondo de Desarrollo de Camisea",
-      "grupo": "FOCAM"
-    }
-  ]
+  }
 }
