@@ -1,0 +1,169 @@
+{
+  "fuente_primaria": "MEF – Portal de Datos Abiertos (Presupuesto y Ejecución de Gasto – Devengado Mensual)",
+  "fuente_transferencias": "MEF – Portal de Datos Abiertos (Transferencias de fondos y asignaciones financieras)",
+  "fuente_contraste": "MEF – SIAF Consulta Amigable",
+  "fuente_poblacion_distrital": "INEI – Población total proyectada al 30 de junio, 2018-2026",
+  "fuente_poblacion_departamental": "INEI – Boletín Especial N° 25 (proy_03_4.xlsx), 2012-2026",
+  "fuente_ipc": "BCRP – IPC Lima Metropolitana (2025 = base soles constantes, serie PN38705PM)",
+  "fuente_limites": "IDEP – Límite Distrital (FeatureServer/5, simplificado)",
+  "anios_disponibles": [
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+  ],
+  "anio_en_curso": 2026,
+  "fecha_corte_ultimo_anio": "2026-12-15",
+  "actualizado_utc": "2026-12-16 04:54 UTC",
+  "regiones_focales": {
+    "08": "CUSCO",
+    "11": "ICA"
+  },
+  "comparadores_canon": [
+    "ANCASH",
+    "AREQUIPA",
+    "PIURA",
+    "CALLAO",
+    "TACNA",
+    "CAJAMARCA",
+    "LIMA",
+    "LA LIBERTAD",
+    "MOQUEGUA",
+    "LORETO"
+  ],
+  "nota_mml": "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio nacional de Gobiernos Regionales.",
+  "nota_mancomunidades": "Las Mancomunidades Regionales (sector 98) y Mancomunidades Municipales (SEC_EJEC 35xxxx) se excluyen de los conteos y promedios de GR y municipalidades.",
+  "cortes_por_anio": {
+    "2012": {
+      "archivo": "2012-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2012-Gasto-Devengado.zip",
+      "fecha_corte": "2023-07-14",
+      "last_modified_fuente": "2023-07-14 19:50:12",
+      "transferencias_archivo": "2012-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-10-21"
+    },
+    "2013": {
+      "archivo": "2013-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2013-Gasto-Devengado.zip",
+      "fecha_corte": "2023-07-14",
+      "last_modified_fuente": "2023-07-14 19:49:20",
+      "transferencias_archivo": "2013-Transferencias.zip",
+      "transferencias_fecha_corte": "2024-04-30"
+    },
+    "2014": {
+      "archivo": "2014-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2014-Gasto-Devengado.zip",
+      "fecha_corte": "2023-07-14",
+      "last_modified_fuente": "2023-07-14 19:49:21",
+      "transferencias_archivo": "2014-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-10-21"
+    },
+    "2015": {
+      "archivo": "2015-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2015-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-11",
+      "last_modified_fuente": "2025-10-11 21:30:24",
+      "transferencias_archivo": "2015-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-10-21"
+    },
+    "2016": {
+      "archivo": "2016-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2016-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-12",
+      "last_modified_fuente": "2025-10-12 02:16:36",
+      "transferencias_archivo": "2016-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-10-22"
+    },
+    "2017": {
+      "archivo": "2017-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2017-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-12",
+      "last_modified_fuente": "2025-10-12 05:41:27",
+      "transferencias_archivo": "2017-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-10-22"
+    },
+    "2018": {
+      "archivo": "2018-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2018-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-12",
+      "last_modified_fuente": "2025-10-12 02:25:25",
+      "transferencias_archivo": "2018-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-10-22"
+    },
+    "2019": {
+      "archivo": "2019-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2019-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-11",
+      "last_modified_fuente": "2025-10-11 22:32:17",
+      "transferencias_archivo": "2019-Transferencias.zip",
+      "transferencias_fecha_corte": "2025-03-12"
+    },
+    "2020": {
+      "archivo": "2020-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2020-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-12",
+      "last_modified_fuente": "2025-10-12 05:31:23",
+      "transferencias_archivo": "2020-Transferencias.zip",
+      "transferencias_fecha_corte": "2025-03-12"
+    },
+    "2021": {
+      "archivo": "2021-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2021-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-12",
+      "last_modified_fuente": "2025-10-12 03:46:52",
+      "transferencias_archivo": "2021-Transferencias.zip",
+      "transferencias_fecha_corte": "2025-03-12"
+    },
+    "2022": {
+      "archivo": "2022-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2022-Gasto-Devengado.zip",
+      "fecha_corte": "2025-10-11",
+      "last_modified_fuente": "2025-10-11 22:20:43",
+      "transferencias_archivo": "2022-Transferencias.zip",
+      "transferencias_fecha_corte": "2025-10-12"
+    },
+    "2023": {
+      "archivo": "2023-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2023-Gasto-Devengado.zip",
+      "fecha_corte": "2026-05-26",
+      "last_modified_fuente": "2026-05-26 15:20:31",
+      "transferencias_archivo": "2023-Transferencias.zip",
+      "transferencias_fecha_corte": "2025-10-12"
+    },
+    "2024": {
+      "archivo": "2024-Gasto-Devengado.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2024-Gasto-Devengado.zip",
+      "fecha_corte": "2026-03-13",
+      "last_modified_fuente": "2026-03-13 11:54:45",
+      "transferencias_archivo": "2024-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-01-01"
+    },
+    "2025": {
+      "archivo": "2025-Gasto-Devengado-Diario.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2025-Gasto-Devengado-Diario.zip",
+      "fecha_corte": "2026-12-15",
+      "last_modified_fuente": "2026-12-15 10:24:54",
+      "transferencias_archivo": "2025-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-12-15"
+    },
+    "2026": {
+      "archivo": "2026-Gasto-Devengado-Diario.zip",
+      "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2026-Gasto-Devengado-Diario.zip",
+      "fecha_corte": "2026-12-15",
+      "last_modified_fuente": "2026-12-15 10:23:47",
+      "transferencias_archivo": "2026-Transferencias.zip",
+      "transferencias_fecha_corte": "2026-12-15"
+    }
+  }
+}

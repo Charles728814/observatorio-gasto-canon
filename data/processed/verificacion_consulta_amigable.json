@@ -1,0 +1,106 @@
+{
+  "fecha_consulta_utc": "2026-12-16 04:56 UTC",
+  "ca_fechas_actualizacion": {
+    "2025": "14 de diciembre de 2026.",
+    "2026": "14 de diciembre de 2026."
+  },
+  "todo_ok": true,
+  "comparaciones": [
+    {
+      "anio": 2025,
+      "gob_id": "GR_446",
+      "gobierno": "GR Cusco",
+      "da_pim": 3698070725.0,
+      "ca_pim": 3698070725.0,
+      "diff_pim": 0.0,
+      "da_devengado": 3561888794.7,
+      "ca_devengado": 3561888794.7,
+      "diff_devengado": 0.0,
+      "ok": true
+    },
+    {
+      "anio": 2025,
+      "gob_id": "GR_449",
+      "gobierno": "GR Ica",
+      "da_pim": 2230704779.0,
+      "ca_pim": 2230704779.0,
+      "diff_pim": 0.0,
+      "da_devengado": 2163810695.43,
+      "ca_devengado": 2163810695.43,
+      "diff_devengado": 0.0,
+      "ok": true
+    },
+    {
+      "anio": 2025,
+      "gob_id": "M_301884",
+      "gobierno": "M.D. Megantoni",
+      "da_pim": 391829477.0,
+      "ca_pim": 391829477.0,
+      "diff_pim": 0.0,
+      "da_devengado": 339614582.54,
+      "ca_devengado": 339614582.54,
+      "diff_devengado": 0.0,
+      "ok": true
+    },
+    {
+      "anio": 2025,
+      "gob_id": "M_300995",
+      "gobierno": "M.P. Pisco",
+      "da_pim": 171882048.0,
+      "ca_pim": 171882048.0,
+      "diff_pim": 0.0,
+      "da_devengado": 103394551.62,
+      "ca_devengado": 103394551.62,
+      "diff_devengado": 0.0,
+      "ok": true
+    },
+    {
+      "anio": 2026,
+      "gob_id": "GR_446",
+      "gobierno": "GR Cusco",
+      "da_pim": 4057793968.0,
+      "ca_pim": 4057793968.0,
+      "diff_pim": 0.0,
+      "da_devengado": 3527217960.71,
+      "ca_devengado": 3527217960.71,
+      "diff_devengado": 0.0,
+      "ok": true
+    },
+    {
+      "anio": 2026,
+      "gob_id": "GR_449",
+      "gobierno": "GR Ica",
+      "da_pim": 2597955809.0,
+      "ca_pim": 2597955809.0,
+      "diff_pim": 0.0,
+      "da_devengado": 2377751740.18,
+      "ca_devengado": 2377751740.18,
+      "diff_devengado": 0.0,
+      "ok": true
+    },
+    {
+      "anio": 2026,
+      "gob_id": "M_301884",
+      "gobierno": "M.D. Megantoni",
+      "da_pim": 341783580.0,
+      "ca_pim": 341783580.0,
+      "diff_pim": 0.0,
+      "da_devengado": 261621593.22,
+      "ca_devengado": 261621593.22,
+      "diff_devengado": 0.0,
+      "ok": true
+    },
+    {
+      "anio": 2026,
+      "gob_id": "M_300995",
+      "gobierno": "M.P. Pisco",
+      "da_pim": 150695252.0,
+      "ca_pim": 150695252.0,
+      "diff_pim": 0.0,
+      "da_devengado": 100044288.73,
+      "ca_devengado": 100044288.73,
+      "diff_devengado": 0.0,
+      "ok": true
+    }
+  ]
+}
