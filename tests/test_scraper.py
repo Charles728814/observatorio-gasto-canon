@@ -22,7 +22,7 @@ from scraper.config import (
 from scraper.extract_year import classify_muni_type, extract_year_from_zip
 from scraper.geo_idep import _simplify_geojson
 from scraper.mef_client import MefDatosAbiertosClient
-from scraper.run import _build_comparadores
+from scraper.run import _attach_population_and_deflator, _build_comparadores, _build_promedios_comparadores
 from scraper.transferencias import classify_transferencias_canon, is_canon_regalias_focam_code
 from scraper.validators import ValidationError, validate_year_tables
 
@@ -552,6 +552,62 @@ class TestScraperExtractionAndValidation(unittest.TestCase):
         self.assertAlmostEqual(float(callao["renta_aduanas_2012_2025"]), 7_500_000_000.0)
         self.assertFalse(bool(callao["es_comparador"]))
 
+    def test_gr_lima_and_national_gr_exclude_lima_metro_population(self) -> None:
+        """Verifica que GR Lima y promedio nacional GR usen población sin provincia de Lima (1501),
+        mientras el agregado municipal de Lima (MDEP_15) y el promedio municipal nacional usan la total.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            pdir = Path(td)
+            # Población sintética 2017 (sin 1501) y 2026 (con 1501)
+            pd.DataFrame(
+                [
+                    {"dep_code": "00", "departamento": "PERU", "anio": 2017, "poblacion": 31_000_000, "poblacion_gr": None},
+                    {"dep_code": "00", "departamento": "PERU", "anio": 2026, "poblacion": 34_660_114, "poblacion_gr": 24_090_020},
+                    {"dep_code": "15", "departamento": "LIMA", "anio": 2017, "poblacion": 9_939_885, "poblacion_gr": None},
+                    {"dep_code": "15", "departamento": "LIMA", "anio": 2026, "poblacion": 11_618_679, "poblacion_gr": 1_048_585},
+                    {"dep_code": "08", "departamento": "CUSCO", "anio": 2017, "poblacion": 1_300_000, "poblacion_gr": 1_300_000},
+                    {"dep_code": "08", "departamento": "CUSCO", "anio": 2026, "poblacion": 1_414_000, "poblacion_gr": 1_414_000},
+                ]
+            ).to_csv(pdir / "poblacion_departamental.csv", index=False)
+
+            res = pd.DataFrame(
+                [
+                    {"anio": 2026, "gob_id": "GR_463", "nivel": "R", "dep_code": "15", "ubigeo": "", "es_regimen_especial": False, "pim": 2_600_000_000.0, "devengado": 2_231_014_000.0},
+                    {"anio": 2017, "gob_id": "GR_463", "nivel": "R", "dep_code": "15", "ubigeo": "", "es_regimen_especial": False, "pim": 1_400_000_000.0, "devengado": 1_257_280_000.0},
+                    {"anio": 2026, "gob_id": "MDEP_15", "nivel": "M_DEP", "dep_code": "15", "ubigeo": "", "es_regimen_especial": False, "pim": 11_300_000_000.0, "devengado": 8_958_788_000.0},
+                    {"anio": 2026, "gob_id": "GR_446", "nivel": "R", "dep_code": "08", "ubigeo": "", "es_regimen_especial": False, "pim": 4_000_000_000.0, "devengado": 3_527_200_000.0},
+                ]
+            )
+            prom = pd.DataFrame(
+                [
+                    {"anio": 2026, "nivel": "R", "pim": 68_000_000_000.0, "devengado": 60_020_140_000.0},
+                    {"anio": 2017, "nivel": "R", "pim": 30_000_000_000.0, "devengado": 26_000_000_000.0},
+                    {"anio": 2026, "nivel": "M", "pim": 61_000_000_000.0, "devengado": 43_412_920_000.0},
+                ]
+            )
+            res_out, prom_out = _attach_population_and_deflator(res, prom, pdir)
+
+            gr_lima_26 = res_out[(res_out["gob_id"] == "GR_463") & (res_out["anio"] == 2026)].iloc[0]
+            self.assertEqual(int(gr_lima_26["poblacion"]), 1_048_585)
+            self.assertGreater(float(gr_lima_26["gasto_per_capita"]), 2000.0)
+
+            gr_lima_17 = res_out[(res_out["gob_id"] == "GR_463") & (res_out["anio"] == 2017)].iloc[0]
+            self.assertTrue(pd.isna(gr_lima_17["poblacion"]))
+            self.assertTrue(pd.isna(gr_lima_17["gasto_per_capita"]))
+
+            mdep_lima_26 = res_out[(res_out["gob_id"] == "MDEP_15") & (res_out["anio"] == 2026)].iloc[0]
+            self.assertEqual(int(mdep_lima_26["poblacion"]), 11_618_679)
+
+            prom_r_26 = prom_out[(prom_out["nivel"] == "R") & (prom_out["anio"] == 2026)].iloc[0]
+            self.assertEqual(int(prom_r_26["poblacion"]), 24_090_020)
+            self.assertGreater(float(prom_r_26["gasto_per_capita"]), 2400.0)
+
+            prom_r_17 = prom_out[(prom_out["nivel"] == "R") & (prom_out["anio"] == 2017)].iloc[0]
+            self.assertTrue(pd.isna(prom_r_17["poblacion"]))
+
+            prom_m_26 = prom_out[(prom_out["nivel"] == "M") & (prom_out["anio"] == 2026)].iloc[0]
+            self.assertEqual(int(prom_m_26["poblacion"]), 34_660_114)
+
 
 class TestProcessedDataIntegrity(unittest.TestCase):
     """Pruebas sobre los datos reales publicados en data/processed/ (si ya existen)."""
@@ -623,6 +679,55 @@ class TestProcessedDataIntegrity(unittest.TestCase):
             self.assertLess(cp.stat().st_size, 1_000_000, f"Corte excede 1 MB: {cp.name}")
         self.assertFalse((jdir / "cusco_cortes.json").exists())
         self.assertFalse((jdir / "ica_cortes.json").exists())
+
+    def test_no_gr_per_capita_below_500_in_2020_2026(self) -> None:
+        """Falla si el gasto per cápita de algún Gobierno Regional regular queda por debajo
+        de S/ 500 (o vacío) en 2020-2026, y verifica los denominadores de GR Lima y nacional GR.
+        """
+        res_path = DATA_PROCESSED_DIR / "resumen_anual_gobiernos.csv"
+        prom_path = DATA_PROCESSED_DIR / "promedios_nacionales.csv"
+        if not res_path.exists() or not prom_path.exists():
+            self.skipTest("data/processed/ aún no generado")
+
+        df = pd.read_csv(res_path, dtype={"codigo_mef": str, "ubigeo": str, "dep_code": str})
+        gr_2020_2026 = df[
+            (df["nivel"] == "R")
+            & (~df["es_regimen_especial"].fillna(False))
+            & (df["anio"] >= 2020)
+            & (df["anio"] <= 2026)
+        ]
+        self.assertEqual(len(gr_2020_2026), 25 * 7)
+        self.assertFalse(
+            gr_2020_2026["gasto_per_capita"].isna().any(),
+            "Ningún GR regular puede tener gasto_per_capita vacío en 2020-2026",
+        )
+        below = gr_2020_2026[gr_2020_2026["gasto_per_capita"] < 500.0]
+        self.assertTrue(
+            below.empty,
+            f"GR con gasto per cápita < S/ 500 en 2020-2026:\n"
+            f"{below[['anio', 'gob_id', 'departamento', 'poblacion', 'gasto_per_capita']].to_string()}",
+        )
+
+        # GR Lima (Pliego 463) usa Lima Provincias (~1,05 M en 2026), nunca Lima departamento (~11,6 M)
+        gr_lima_26 = gr_2020_2026[(gr_2020_2026["gob_id"] == "GR_463") & (gr_2020_2026["anio"] == 2026)].iloc[0]
+        self.assertLess(int(gr_lima_26["poblacion"]), 1_500_000)
+        self.assertGreater(float(gr_lima_26["gasto_per_capita"]), 1_800.0)
+
+        # Promedio nacional GR (2026) excluye provincia de Lima (1501) del denominador (~24,09 M, no ~34,66 M)
+        prom = pd.read_csv(prom_path)
+        prom_r_26 = prom[(prom["nivel"] == "R") & (prom["anio"] == 2026)].iloc[0]
+        prom_m_26 = prom[(prom["nivel"] == "M") & (prom["anio"] == 2026)].iloc[0]
+        self.assertLess(int(prom_r_26["poblacion"]), int(prom_m_26["poblacion"]) - 9_000_000)
+        self.assertGreater(float(prom_r_26["gasto_per_capita"]), 2_200.0)
+
+        # En 2012-2017 (sin serie provincial INEI), GR_463 y promedio nacional GR quedan sin dato (sin interpolar)
+        gr_lima_pre = df[(df["gob_id"] == "GR_463") & (df["anio"] <= 2017)]
+        self.assertTrue(gr_lima_pre["gasto_per_capita"].isna().all())
+        prom_r_pre = prom[(prom["nivel"] == "R") & (prom["anio"] <= 2017)]
+        self.assertTrue(prom_r_pre["gasto_per_capita"].isna().all())
+        # Mientras GR Cusco y GR Ica sí mantienen su serie completa 2012-2026
+        gr_foc = df[df["gob_id"].isin(["GR_446", "GR_449"])]
+        self.assertFalse(gr_foc["gasto_per_capita"].isna().any())
 
 
 if __name__ == "__main__":

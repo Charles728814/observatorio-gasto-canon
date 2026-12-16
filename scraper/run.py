@@ -136,10 +136,19 @@ def _attach_population_and_deflator(
     pob_dist_path = processed_dir / "poblacion_distrital.csv"
 
     pob_dep_map: dict[tuple[str, int], int] = {}
+    pob_gr_map: dict[tuple[str, int], int] = {}
     if pob_dep_path.exists():
         df_pd = pd.read_csv(pob_dep_path, dtype={"dep_code": str})
+        has_pob_gr = "poblacion_gr" in df_pd.columns
         for r in df_pd.itertuples(index=False):
-            pob_dep_map[(str(r.dep_code).zfill(2), int(r.anio))] = int(r.poblacion)
+            key = (str(r.dep_code).zfill(2), int(r.anio))
+            pob_dep_map[key] = int(r.poblacion)
+            if has_pob_gr:
+                val_gr = getattr(r, "poblacion_gr", None)
+                if pd.notna(val_gr):
+                    pob_gr_map[key] = int(val_gr)
+            else:
+                pob_gr_map[key] = int(r.poblacion)
 
     pob_dist_map: dict[tuple[str, int], int] = {}
     if pob_dist_path.exists():
@@ -156,7 +165,15 @@ def _attach_population_and_deflator(
             p = pob_dist_map.get((ub, y))
             pobs.append(p)
             pob_years.append(y if p is not None else None)
-        elif r.nivel in ("R", "M_DEP") and not bool(r.es_regimen_especial):
+        elif r.nivel == "R" and not bool(r.es_regimen_especial):
+            # Para Gobiernos Regionales se usa `poblacion_gr`, que excluye la provincia de Lima (1501)
+            # del GR Lima (Pliego 463, ámbito Lima Provincias).
+            dep = str(r.dep_code).zfill(2)
+            p = pob_gr_map.get((dep, y))
+            pobs.append(p)
+            pob_years.append(y if p is not None else None)
+        elif r.nivel == "M_DEP" and not bool(r.es_regimen_especial):
+            # El agregado municipal departamental sí incluye las 43 municipalidades de Lima Metropolitana.
             dep = str(r.dep_code).zfill(2)
             p = pob_dep_map.get((dep, y))
             pobs.append(p)
@@ -171,10 +188,17 @@ def _attach_population_and_deflator(
     res["gasto_per_capita"] = (res["devengado"] / pob_num.where(pob_num > 0)).round(2)
     res["pim_per_capita"] = (res["pim"] / pob_num.where(pob_num > 0)).round(2)
 
-    # Población nacional (00) para promedios nacionales
-    prom["poblacion"] = pd.Series(
-        [pob_dep_map.get(("00", int(y))) for y in prom["anio"]], dtype="Int64"
-    )
+    # Población nacional para promedios nacionales:
+    # - Nivel R (25 GR regulares, excl. MML): población de Perú menos provincia de Lima (1501).
+    # - Nivel M (todas las municipalidades del país, incl. Lima Metropolitana): población total de Perú.
+    prom_pobs: list[int | None] = []
+    for r in prom.itertuples(index=False):
+        y = int(r.anio)
+        if r.nivel == "R":
+            prom_pobs.append(pob_gr_map.get(("00", y)))
+        else:
+            prom_pobs.append(pob_dep_map.get(("00", y)))
+    prom["poblacion"] = pd.Series(prom_pobs, dtype="Int64")
     prom_pob = pd.to_numeric(prom["poblacion"], errors="coerce")
     prom["gasto_per_capita"] = (prom["devengado"] / prom_pob.where(prom_pob > 0)).round(2)
 
@@ -364,14 +388,16 @@ def _build_promedios_comparadores(
         inv_dev = float(grp["inversion_devengado"].sum())
         r18_pim = float(grp["rubro18_pim"].sum())
         r18_dev = float(grp["rubro18_devengado"].sum())
-        pob = float(pd.to_numeric(grp["poblacion"], errors="coerce").dropna().sum())
+        pob_series = pd.to_numeric(grp["poblacion"], errors="coerce")
+        all_pob_present = bool(pob_series.notna().all() and (pob_series > 0).all())
+        pob = float(pob_series.sum()) if all_pob_present else None
         canon_tr = float(
             pd.to_numeric(grp.get("canon_regalias_focam_acreditado"), errors="coerce")
             .dropna()
             .sum()
         )
         av_valid = grp["avance_pct"].dropna()
-        pc_valid = grp["gasto_per_capita"].dropna()
+        pc_valid = grp["gasto_per_capita"].dropna() if all_pob_present else pd.Series(dtype="float64")
         inv_valid = grp["participacion_inversion_pct"].dropna()
         rows.append(
             {
@@ -406,8 +432,8 @@ def _build_promedios_comparadores(
                 if not inv_valid.empty
                 else None,
                 "peso_rubro18_pct": round(r18_dev / dev * 100.0, 2) if dev > 0 else None,
-                "poblacion": int(pob) if pob > 0 else None,
-                "gasto_per_capita": round(dev / pob, 2) if pob > 0 else None,
+                "poblacion": int(pob) if pob is not None and pob > 0 else None,
+                "gasto_per_capita": round(dev / pob, 2) if pob is not None and pob > 0 else None,
                 "gasto_per_capita_mediana": round(float(pc_valid.median()), 2)
                 if not pc_valid.empty
                 else None,
@@ -775,7 +801,13 @@ def process_years(
             {"codigo": k, "nombre": v[0], "grupo": v[1]}
             for k, v in CANON_REGALIAS_FOCAM_RECURSOS.items()
         ],
-        "nota_mml": "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio nacional de Gobiernos Regionales.",
+        "nota_mml": (
+            "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio "
+            "nacional de Gobiernos Regionales. En consistencia con esa exclusión, el denominador poblacional "
+            "del GR Lima (Pliego 463, Lima Provincias) y del promedio ponderado nacional de GR (25 GR) "
+            "descuenta la provincia de Lima (ubigeo 1501, Lima Metropolitana) según la serie provincial INEI 2018-2026 "
+            "(2012-2017 queda sin dato, sin interpolar)."
+        ),
         "nota_mancomunidades": "Las Mancomunidades Regionales (sector 98) y Mancomunidades Municipales (SEC_EJEC 35xxxx) se excluyen de los conteos y promedios de GR y municipalidades.",
         "cortes_por_anio": cutoffs,
     }
@@ -867,6 +899,13 @@ def rebuild_derived_tables(processed_dir: Path = DATA_PROCESSED_DIR) -> dict[str
         {"codigo": k, "nombre": v[0], "grupo": v[1]}
         for k, v in CANON_REGALIAS_FOCAM_RECURSOS.items()
     ]
+    metadata["nota_mml"] = (
+        "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio "
+        "nacional de Gobiernos Regionales. En consistencia con esa exclusión, el denominador poblacional "
+        "del GR Lima (Pliego 463, Lima Provincias) y del promedio ponderado nacional de GR (25 GR) "
+        "descuenta la provincia de Lima (ubigeo 1501, Lima Metropolitana) según la serie provincial INEI 2018-2026 "
+        "(2012-2017 queda sin dato, sin interpolar)."
+    )
 
     staging = Path(tempfile.mkdtemp(prefix=".staging_", dir=processed_dir))
     try:

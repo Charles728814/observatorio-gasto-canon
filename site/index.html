@@ -218,21 +218,21 @@
               <thead>
                 <tr>
                   <th data-sort="distrito">Municipalidad</th>
-                  <th data-sort="tipo_gobierno">Tipo</th>
+                  <th data-sort="tipo_gobierno" title="Tipo de municipalidad (MP: provincial, MD: distrital)">Tipo</th>
                   <th data-sort="provincia">Provincia</th>
-                  <th data-sort="pim" class="num">PIM (S/ M)</th>
-                  <th data-sort="devengado" class="num">Devengado (S/ M)</th>
-                  <th data-sort="avance_pct" class="num">Avance (%)</th>
-                  <th data-sort="gasto_per_capita" class="num">Per cápita (S/)</th>
-                  <th data-sort="participacion_inversion_pct" class="num">Inversión (%)</th>
-                  <th data-sort="peso_rubro18_pct" class="num">Rubro 18 (%)</th>
-                  <th data-sort="canon_regalias_focam_acreditado" class="num">Canon/Reg./FOCAM (S/ M)</th>
+                  <th data-sort="pim" class="num" title="Presupuesto Institucional Modificado (S/ millones)">PIM (S/ M)</th>
+                  <th data-sort="devengado" class="num" title="Monto devengado (S/ millones)">Dev. (S/ M)</th>
+                  <th data-sort="avance_pct" class="num" title="Avance de ejecución (% del PIM)">Avance</th>
+                  <th data-sort="gasto_per_capita" class="num" title="Gasto per cápita (S/ por habitante)">Per cápita</th>
+                  <th data-sort="participacion_inversion_pct" class="num" title="Participación de inversión – Genérica 2.6 (%)">Inversión</th>
+                  <th data-sort="peso_rubro18_pct" class="num" title="Peso del Rubro 18 en el devengado (%)">Rubro 18</th>
+                  <th data-sort="canon_regalias_focam_acreditado" class="num" title="Canon, regalías y FOCAM acreditados (S/ millones)">Canon (S/ M)</th>
                 </tr>
               </thead>
               <tbody id="ter-tbody"></tbody>
             </table>
           </div>
-          <p class="table-footnote">Haga clic en un encabezado para ordenar o en una fila para abrir el detalle del gobierno en la pestaña 2. Rubro 18: Canon y sobrecanon, regalías, renta de aduanas y participaciones.</p>
+          <p class="table-footnote">Haga clic en un encabezado para ordenar o en una fila para ver el detalle en la pestaña 2. Per cápita en S/ por habitante; Canon (S/ M): transferencias acreditadas de canon, regalías y FOCAM. En pantallas angostas la primera columna permanece fija al desplazar.</p>
         </article>
       </div>
     </section>
@@ -288,7 +288,7 @@
       <article class="chart-card">
         <div class="chart-header">
           <h2 id="cmp-table-title">Tabla comparativa — Cusco, Ica, 10 comparadores y referencias nacionales</h2>
-          <p class="chart-unit">Nunca se mezclan niveles de gobierno. Gobiernos Regionales excluyen MML (régimen especial) y Mancomunidades.</p>
+          <p class="chart-unit" id="cmp-table-note">Nunca se mezclan niveles de gobierno. Gobiernos Regionales excluyen MML (régimen especial) y Mancomunidades; el per cápita del GR Lima y del promedio nacional GR excluye a la provincia de Lima (1501) del denominador.</p>
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -364,17 +364,17 @@
         <article class="chart-card">
           <div class="chart-header">
             <h2 id="ten-chart-pc-title">Gasto per cápita anual (2012–2026)</h2>
-            <p class="chart-unit" id="ten-chart-pc-unit">Unidad: S/ por habitante. Los periodos sin dato poblacional (2012–2017 a nivel distrital) muestran el hueco sin interpolación.</p>
+            <p class="chart-unit" id="ten-chart-pc-unit">Unidad: S/ por habitante. Los periodos sin dato poblacional (2012–2017 a nivel distrital y en la referencia nacional GR sin Lima Metropolitana) muestran el hueco sin interpolación.</p>
           </div>
           <div id="chart-ten-pc" class="chart-box chart-medium"></div>
-          <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos) e INEI (población distrital 2018–2026 / departamental 2012–2026). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+          <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos) e INEI (población distrital/provincial 2018–2026 y departamental 2012–2026). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
         </article>
       </div>
 
       <article class="chart-card">
         <div class="chart-header">
           <h2 id="ten-chart-mensual-title">Curva mensual acumulada de ejecución (% del PIM anual), enero–diciembre</h2>
-          <p class="chart-unit">Unidad: porcentaje acumulado del PIM anual (%). Trazo grueso rojo: año en curso (2026). Trazos finos grises: años anteriores (2012–2025).</p>
+          <p class="chart-unit" id="ten-chart-mensual-unit">Unidad: porcentaje acumulado del PIM anual (%). Trazo grueso rojo: año en curso (2026). Trazos finos grises: años anteriores (2012–2025).</p>
         </div>
         <div id="chart-ten-mensual" class="chart-box chart-medium"></div>
         <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
@@ -407,7 +407,7 @@
               <li><strong>Devengado:</strong> Gasto ejecutado con obligación de pago formalmente reconocida durante el periodo.</li>
               <li><strong>Avance (%):</strong> <code>Devengado / PIM × 100</code>. Si el PIM es igual a 0 o no existe registro, se muestra <em>Sin dato</em> (nunca 0 %).</li>
               <li><strong>Participación de inversión (%):</strong> Proporción del devengado destinada a la <em>Genérica de Gasto 2.6 – Adquisición de Activos No Financieros</em>.</li>
-              <li><strong>Gasto per cápita:</strong> <code>Devengado / Población INEI</code> del mismo año.</li>
+              <li><strong>Gasto per cápita:</strong> <code>Devengado / Población INEI</code> del mismo año. Para el <strong>GR Lima</strong> (<code>PLIEGO 463</code>, Lima Provincias) y el <strong>promedio ponderado nacional de GR</strong> (25 GR, sin MML), el denominador descuenta a la provincia de Lima (<code>1501</code>, Lima Metropolitana) según la serie provincial INEI 2018–2026. El agregado municipal de Lima (171 municipalidades) y el promedio municipal nacional mantienen la población total porque sí incluyen a Lima Metropolitana en el numerador.</li>
             </ul>
           </section>
 
@@ -431,7 +431,7 @@
           <section class="method-block">
             <h3>5. Limitaciones y casos borde</h3>
             <ul>
-              <li><strong>Población distrital 2012–2017:</strong> La serie oficial distrital del INEI cubre 2018–2026. Para 2012–2017 el gasto per cápita distrital figura como <em>Sin dato</em> y los gráficos muestran el hueco sin interpolar. La serie departamental cubre todo el periodo 2012–2026.</li>
+              <li><strong>Población distrital y ajuste de Lima Metropolitana (2012–2017):</strong> La serie oficial distrital y provincial del INEI cubre 2018–2026. Para 2012–2017 figuran como <em>Sin dato</em> (sin interpolación) el gasto per cápita distrital, el del GR Lima y los promedios ponderados de GR que descuentan la provincia de Lima (<code>1501</code>). Los demás 24 GR (incluidos GR Cusco y GR Ica) y los agregados municipales mantienen la serie completa 2012–2026.</li>
               <li><strong>Proyección poblacional 2026:</strong> Es una proyección oficial provisional del INEI sujeta a actualización con resultados censales definitivos.</li>
               <li><strong>Distritos creados después de 2012:</strong> Varios distritos de Cusco (entre ellos Megantoni en 2016; Inkawasi, Villa Virgen y Villa Kintiarina; y Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka en 2021) no registran ejecución SIAF en años anteriores a su creación; se presentan como <em>Sin dato</em>.</li>
               <li><strong>Año en curso:</strong> Los montos de 2026 reflejan el corte acumulado a la fecha publicada por el MEF (indicada en el encabezado) y se actualizan automáticamente cada 3 días.</li>

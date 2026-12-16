@@ -111,16 +111,69 @@ def fetch_and_parse_poblacion_distrital(
     return df
 
 
+def _parse_lima_metro_poblacion(raw_dist_path: Path) -> dict[int, int]:
+    """Extrae la población anual oficial de la provincia de Lima (150100, Lima Metropolitana)
+    del Excel distrital del INEI (2018-2026) para descontarla del ámbito del GR Lima y del
+    promedio nacional de Gobiernos Regionales.
+    """
+    raw_df = pd.read_excel(raw_dist_path, sheet_name=0, header=None, dtype={0: str})
+    year_row_idx = None
+    year_cols: dict[int, int] = {}
+    for idx in range(min(12, len(raw_df))):
+        row_vals = raw_df.iloc[idx].tolist()
+        found = {}
+        for col_i, val in enumerate(row_vals):
+            try:
+                y = int(float(val))
+                if 2015 <= y <= 2035:
+                    found[col_i] = y
+            except (TypeError, ValueError):
+                continue
+        if 2018 in found.values() and 2026 in found.values():
+            year_row_idx = idx
+            year_cols = found
+            break
+    if year_row_idx is None:
+        raise ValueError("No se encontró fila de años 2018-2026 en el Excel distrital del INEI")
+
+    data = raw_df.iloc[year_row_idx + 1 :]
+    matches = data[data.iloc[:, 0].astype(str).str.strip() == "150100"]
+    if matches.empty:
+        raise ValueError("No se encontró fila 150100 (Lima Metropolitana) en el Excel distrital del INEI")
+    row = matches.iloc[0]
+    out: dict[int, int] = {}
+    for col_i, year in sorted(year_cols.items()):
+        val = pd.to_numeric(row.iloc[col_i], errors="coerce")
+        if pd.notna(val):
+            out[year] = int(round(float(val)))
+    return out
+
+
 def fetch_and_parse_poblacion_departamental(
     http: PoliteHttpClient | None = None,
     raw_dir: Path = DATA_RAW_DIR,
     out_path: Path | None = None,
     start_year: int = SERIES_START_YEAR,
+    use_local_only: bool = False,
 ) -> pd.DataFrame:
-    """Descarga el XLSX oficial del INEI (2000-2026) por departamento y extrae 2012-2026."""
-    client = http or PoliteHttpClient()
+    """Descarga el XLSX oficial del INEI (2000-2026) por departamento y extrae 2012-2026.
+
+    Además calcula `poblacion_gr`: población del ámbito atendido por Gobiernos Regionales,
+    que descuenta la provincia de Lima (150100, Lima Metropolitana, atendida por la MML en
+    régimen especial) tanto en Lima (`dep_code=15`, resultando Lima Provincias) como en el
+    total nacional (`dep_code=00`). Dado que la serie provincial del INEI inicia en 2018,
+    para 2012-2017 `poblacion_gr` de `15` y `00` queda vacía (sin interpolación).
+    """
     raw_path = raw_dir / "inei_poblacion_departamental_2000_2026.xlsx"
-    client.download_file(INEI_POB_DEPARTAMENTAL_URL, raw_path)
+    raw_dist_path = raw_dir / "inei_poblacion_distrital_2018_2026.xlsx"
+    if not use_local_only or not raw_path.exists():
+        client = http or PoliteHttpClient()
+        client.download_file(INEI_POB_DEPARTAMENTAL_URL, raw_path)
+    if not use_local_only or not raw_dist_path.exists():
+        client = http or PoliteHttpClient()
+        client.download_file(INEI_POB_DISTRITAL_URL, raw_dist_path)
+
+    lima_metro_map = _parse_lima_metro_poblacion(raw_dist_path)
 
     xl = pd.ExcelFile(raw_path)
     records = []
@@ -160,13 +213,20 @@ def fetch_and_parse_poblacion_departamental(
                 val = pd.to_numeric(row.iloc[col_i], errors="coerce")
                 if pd.isna(val):
                     continue
+                pob_tot = int(round(float(val)))
+                if dep_code in ("00", "15"):
+                    lm = lima_metro_map.get(year)
+                    pob_gr: int | None = (pob_tot - lm) if lm is not None else None
+                else:
+                    pob_gr = pob_tot
                 records.append(
                     {
                         "dep_code": dep_code,
                         "departamento": dep_name,
                         "anio": year,
-                        "poblacion": int(round(float(val))),
-                        "fuente": "INEI - Boletín Especial N° 25 / proy_03_4.xlsx (2000-2026)",
+                        "poblacion": pob_tot,
+                        "poblacion_gr": pob_gr,
+                        "fuente": "INEI - Boletín Especial N° 25 (2000-2026) y serie provincial 2018-2026 (excl. 1501 para ámbito GR)",
                     }
                 )
 
@@ -178,6 +238,7 @@ def fetch_and_parse_poblacion_departamental(
     )
     if df.empty:
         raise ValueError("Sin registros de población departamental INEI")
+    df["poblacion_gr"] = pd.Series(df["poblacion_gr"], dtype="Int64")
 
     dest = out_path or (DATA_PROCESSED_DIR / "poblacion_departamental.csv")
     dest.parent.mkdir(parents=True, exist_ok=True)

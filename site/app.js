@@ -74,6 +74,94 @@
     "25": "Ucayali",
   };
 
+  // Tablas de correspondencia solo para rótulos con tildes/ñ en el sitio (los códigos MEF/INEI no cambian)
+  const FUNCION_LABELS = {
+    "01": "Legislativa",
+    "02": "Relaciones Exteriores",
+    "03": "Planeamiento, Gestión y Reserva de Contingencia",
+    "04": "Defensa y Seguridad Nacional",
+    "05": "Orden Público y Seguridad",
+    "06": "Justicia",
+    "07": "Trabajo",
+    "08": "Comercio",
+    "09": "Turismo",
+    "10": "Agropecuaria",
+    "11": "Pesca",
+    "12": "Energía",
+    "13": "Minería",
+    "14": "Industria",
+    "15": "Transporte",
+    "16": "Comunicaciones",
+    "17": "Ambiente",
+    "18": "Saneamiento",
+    "19": "Vivienda y Desarrollo Urbano",
+    "20": "Salud",
+    "21": "Cultura y Deporte",
+    "22": "Educación",
+    "23": "Protección Social",
+    "24": "Previsión Social",
+    "25": "Deuda Pública",
+  };
+
+  const GENERICA_LABELS = {
+    "2.0": "Reserva de Contingencia",
+    "2.1": "Personal y Obligaciones Sociales",
+    "2.2": "Pensiones y Otras Prestaciones Sociales",
+    "2.3": "Bienes y Servicios",
+    "2.4": "Donaciones y Transferencias",
+    "2.5": "Otros Gastos",
+    "2.6": "Adquisición de Activos No Financieros",
+    "2.7": "Adquisición de Activos Financieros",
+    "2.8": "Servicio de la Deuda Pública",
+  };
+
+  const FUENTE_LABELS = {
+    "1": "Recursos Ordinarios",
+    "2": "Recursos Directamente Recaudados",
+    "3": "Recursos por Operaciones Oficiales de Crédito",
+    "4": "Donaciones y Transferencias",
+    "5": "Recursos Determinados",
+  };
+
+  const RUBRO_LABELS = {
+    "00": "Recursos Ordinarios",
+    "07": "Fondo de Compensación Municipal",
+    "08": "Impuestos Municipales",
+    "09": "Recursos Directamente Recaudados",
+    "13": "Donaciones y Transferencias",
+    "15": "Fondo de Compensación Regional – FONCOR",
+    "18": "Canon y sobrecanon, regalías, renta de aduanas y participaciones",
+    "19": "Recursos por Operaciones Oficiales de Crédito",
+  };
+
+  const PROVINCIA_LABELS = {
+    "LA CONVENCION": "La Convención",
+  };
+
+  const DISTRITO_LABELS_BY_UBIGEO = {
+    "080104": "San Jerónimo",
+    "080105": "San Sebastián",
+    "080206": "Rondocán",
+    "080207": "Sangarará",
+    "080405": "Písac",
+    "080508": "Túpac Amaru",
+    "080604": "Maranganí",
+    "080701": "Santo Tomás",
+    "080707": "Quiñota",
+    "080918": "Unión Asháninka",
+    "081106": "Kosñipata",
+    "110102": "La Tinguiña",
+    "110105": "Pachacútec",
+    "110109": "San José de los Molinos",
+    "110202": "Alto Larán",
+    "110203": "Chavín",
+    "110208": "San Juan de Yánac",
+    "110403": "Río Grande",
+    "110502": "Huáncano",
+    "110506": "San Andrés",
+    "110508": "Túpac Amaru Inca",
+  };
+
   const MESES_CORTOS = [
     "Ene", "Feb", "Mar", "Abr", "May", "Jun",
     "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
@@ -142,6 +230,57 @@
   function depLabel(depCode, fallback) {
     const k = String(depCode || "").padStart(2, "0");
     return DEP_LABELS[k] || fallback || k;
+  }
+
+  function stripAccents(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  }
+
+  function funcionLabel(cod, fallback) {
+    const k = String(cod || "").padStart(2, "0");
+    return FUNCION_LABELS[k] || titleCaseEs(fallback || k);
+  }
+
+  function genericaLabel(cod, fallback) {
+    const s = String(cod || "");
+    const k = s.startsWith("2.") ? s : `2.${s}`;
+    return GENERICA_LABELS[k] || titleCaseEs(fallback || k);
+  }
+
+  function fuenteLabel(cod, fallback) {
+    const k = String(cod || "").trim();
+    return FUENTE_LABELS[k] || titleCaseEs(fallback || k);
+  }
+
+  function rubroLabel(cod, fallback) {
+    const k = String(cod || "").padStart(2, "0");
+    return RUBRO_LABELS[k] || titleCaseEs(fallback || k);
+  }
+
+  function provLabel(raw) {
+    if (!raw) return "";
+    const upper = String(raw).trim().toUpperCase();
+    return PROVINCIA_LABELS[upper] || titleCaseEs(raw);
+  }
+
+  function distLabel(ubigeo, fallback) {
+    const u = String(ubigeo || "").padStart(6, "0");
+    if (DISTRITO_LABELS_BY_UBIGEO[u]) return DISTRITO_LABELS_BY_UBIGEO[u];
+    return titleCaseEs(fallback || "");
+  }
+
+  function gobDisplayName(cat) {
+    if (!cat) return "";
+    if (cat.tipo_gobierno === "GR") {
+      return `GR ${depLabel(cat.dep_code, cat.departamento)}`;
+    }
+    const dName = distLabel(cat.ubigeo_inei, cat.distrito);
+    if (cat.tipo_gobierno === "MP") return `M.P. ${dName}`;
+    if (cat.tipo_gobierno === "MD") return `M.D. ${dName}`;
+    return cat.nombre_normalizado || dName;
   }
 
   function escapeHtml(str) {
@@ -707,7 +846,7 @@
     for (const p of provs) {
       const opt = document.createElement("option");
       opt.value = p;
-      opt.textContent = `Provincia: ${titleCaseEs(p)}`;
+      opt.textContent = `Provincia: ${provLabel(p)}`;
       provSel.appendChild(opt);
     }
     populateGasGobiernos(depCode, provSel.value);
@@ -724,7 +863,7 @@
     } else if (provFilter === "__ALL__") {
       list = state.catalogo.gobiernos
         .filter((g) => String(g.dep_code).padStart(2, "0") === depCode && g.nivel === "M")
-        .sort((a, b) => a.nombre_normalizado.localeCompare(b.nombre_normalizado, "es"));
+        .sort((a, b) => gobDisplayName(a).localeCompare(gobDisplayName(b), "es"));
     } else {
       list = state.catalogo.gobiernos
         .filter(
@@ -735,17 +874,19 @@
         )
         .sort((a, b) => {
           if (a.tipo_gobierno !== b.tipo_gobierno) return a.tipo_gobierno === "MP" ? -1 : 1;
-          return a.distrito.localeCompare(b.distrito, "es");
+          return distLabel(a.ubigeo_inei, a.distrito).localeCompare(
+            distLabel(b.ubigeo_inei, b.distrito),
+            "es"
+          );
         });
     }
 
     for (const g of list) {
       const opt = document.createElement("option");
       opt.value = g.gob_id;
+      const gName = gobDisplayName(g);
       opt.textContent =
-        g.nivel === "R"
-          ? g.nombre_normalizado
-          : `${g.nombre_normalizado} (${titleCaseEs(g.provincia)})`;
+        g.nivel === "R" ? gName : `${gName} (${provLabel(g.provincia)})`;
       if (preferredGobId && g.gob_id === preferredGobId) opt.selected = true;
       gobSel.appendChild(opt);
     }
@@ -766,15 +907,16 @@
       (r) => r.gob_id === gobId && Number(r.anio) === anio
     );
 
+    const gobDisplay = metaGob ? gobDisplayName(metaGob) : gobId;
     const notice = document.getElementById("gas-notice");
     if (!row) {
       const primer = metaGob ? metaGob.primer_anio : null;
       notice.textContent = primer && anio < Number(primer)
-        ? `${metaGob.nombre_normalizado}: sin registro SIAF en ${anio} (distrito creado después de 2012; primer registro en ${primer}).`
+        ? `${gobDisplay}: sin registro SIAF en ${anio} (distrito creado después de 2012; primer registro en ${primer}).`
         : `Sin datos registrados en SIAF para este gobierno en ${anio}.`;
       notice.classList.remove("hidden");
     } else if (Number(row.pim) === 0) {
-      notice.textContent = `${metaGob ? metaGob.nombre_normalizado : gobId}: PIM igual a S/ 0,00 en ${anio}; el avance porcentual se presenta como Sin dato.`;
+      notice.textContent = `${gobDisplay}: PIM igual a S/ 0,00 en ${anio}; el avance porcentual se presenta como Sin dato.`;
       notice.classList.remove("hidden");
     } else if (metaGob && metaGob.nivel === "M" && anio <= 2017) {
       notice.textContent =
@@ -805,7 +947,7 @@
       )
       .join("");
 
-    const gobName = metaGob ? metaGob.nombre_normalizado : gobId;
+    const gobName = gobDisplay;
 
     // 1. Función
     const funcs = (cortes.funcion || [])
@@ -833,10 +975,10 @@
     document.getElementById("btn-csv-gasto").onclick = () => {
       const exportRows = [];
       for (const f of funcs) {
-        exportRows.push([anio, gobId, gobName, "Función", f.c, f.n, f.pim, f.dev, ""]);
+        exportRows.push([anio, gobId, gobName, "Función", f.c, funcionLabel(f.c, f.n), f.pim, f.dev, ""]);
       }
       for (const g of gens) {
-        exportRows.push([anio, gobId, gobName, "Genérica", g.c, g.n, g.pim, g.dev, ""]);
+        exportRows.push([anio, gobId, gobName, "Genérica", g.c, genericaLabel(g.c, g.n), g.pim, g.dev, ""]);
       }
       for (const r of rubros) {
         exportRows.push([
@@ -845,7 +987,7 @@
           gobName,
           "Fuente/Rubro",
           r.rc,
-          r.r18 ? RUBRO18_OFICIAL : `${r.rc} - ${r.rn}`,
+          r.r18 ? RUBRO18_OFICIAL : `${r.rc} - ${rubroLabel(r.rc, r.rn)}`,
           r.pim,
           r.dev,
           "",
@@ -913,8 +1055,9 @@
             const idx = params[0].dataIndex;
             const f = top[idx];
             const av = f.pim > 0 ? (f.dev / f.pim) * 100 : null;
+            const label = f.c === "OTR" ? titleCaseEs(f.n) : funcionLabel(f.c, f.n);
             return [
-              `<strong>${escapeHtml(titleCaseEs(f.n))}</strong>`,
+              `<strong>${escapeHtml(label)}</strong>`,
               `PIM: ${fmtSolesExact(f.pim)} (${fmtSolesM(f.pim, 2)})`,
               `Devengado: ${fmtSolesExact(f.dev)} (${fmtSolesM(f.dev, 2)})`,
               `Avance: ${fmtPct(av, 1)}`,
@@ -934,7 +1077,7 @@
         yAxis: {
           type: "category",
           data: top.map((f) => {
-            const t = titleCaseEs(f.n);
+            const t = f.c === "OTR" ? titleCaseEs(f.n) : funcionLabel(f.c, f.n);
             return t.length > 24 ? t.slice(0, 22) + "…" : t;
           }),
           axisLabel: { fontSize: 11, color: COLORS.ink },
@@ -984,7 +1127,7 @@
             const share = totalDev > 0 ? (g.dev / totalDev) * 100 : null;
             const codeLbl = String(g.c).startsWith("2.") ? g.c : `2.${g.c}`;
             return [
-              `<strong>${escapeHtml(codeLbl)} – ${escapeHtml(titleCaseEs(g.n))}</strong>`,
+              `<strong>${escapeHtml(codeLbl)} – ${escapeHtml(genericaLabel(g.c, g.n))}</strong>`,
               `Devengado: ${fmtSolesExact(g.dev)} (${fmtSolesM(g.dev, 2)})`,
               `PIM: ${fmtSolesExact(g.pim)}`,
               `Participación del devengado: ${fmtPct(share, 1)}`,
@@ -1005,7 +1148,7 @@
           type: "category",
           data: items.map((g) => {
             const codeLbl = String(g.c).startsWith("2.") ? g.c : `2.${g.c}`;
-            const lbl = `${codeLbl} ${titleCaseEs(g.n)}`;
+            const lbl = `${codeLbl} ${genericaLabel(g.c, g.n)}`;
             return lbl.length > 26 ? lbl.slice(0, 24) + "…" : lbl;
           }),
           axisLabel: { fontSize: 11, color: COLORS.ink },
@@ -1063,10 +1206,10 @@
           formatter: (params) => {
             const r = items[params[0].dataIndex];
             const share = totalDev > 0 ? (r.dev / totalDev) * 100 : null;
-            const fullName = r.r18 ? RUBRO18_OFICIAL : `Rubro ${r.rc}: ${titleCaseEs(r.rn)}`;
+            const fullName = r.r18 ? RUBRO18_OFICIAL : `Rubro ${r.rc}: ${rubroLabel(r.rc, r.rn)}`;
             return [
               `<strong>${escapeHtml(fullName)}</strong>`,
-              `Fuente: ${escapeHtml(titleCaseEs(r.fn))}`,
+              `Fuente: ${escapeHtml(fuenteLabel(r.fc, r.fn))}`,
               `Devengado: ${fmtSolesExact(r.dev)} (${fmtSolesM(r.dev, 2)})`,
               `PIM: ${fmtSolesExact(r.pim)}`,
               `Participación: ${fmtPct(share, 1)}`,
@@ -1087,7 +1230,7 @@
           type: "category",
           data: items.map((r) => {
             if (r.r18) return "Rubro 18 (Canon, reg.…)";
-            const lbl = `Rubro ${r.rc}: ${titleCaseEs(r.rn)}`;
+            const lbl = `Rubro ${r.rc}: ${rubroLabel(r.rc, r.rn)}`;
             return lbl.length > 26 ? lbl.slice(0, 24) + "…" : lbl;
           }),
           axisLabel: { fontSize: 11, color: COLORS.ink },
@@ -1370,7 +1513,7 @@
       for (const p of provs) {
         const opt = document.createElement("option");
         opt.value = p;
-        opt.textContent = titleCaseEs(p);
+        opt.textContent = provLabel(p);
         provFilter.appendChild(opt);
       }
     }
@@ -1381,10 +1524,11 @@
       return {
         gob_id: cat.gob_id,
         ubigeo: String(cat.ubigeo_inei).padStart(6, "0"),
-        distrito: cat.distrito,
-        nombre_normalizado: cat.nombre_normalizado,
+        distrito: distLabel(cat.ubigeo_inei, cat.distrito),
+        nombre_normalizado: gobDisplayName(cat),
         tipo_gobierno: cat.tipo_gobierno,
         provincia: cat.provincia,
+        provincia_label: provLabel(cat.provincia),
         primer_anio: Number(cat.primer_anio),
         nota: cat.nota || "",
         existsInYear: Boolean(r),
@@ -1476,7 +1620,7 @@
               : `<strong>${escapeHtml(spec.label)}:</strong> ${escapeHtml(spec.fmtExact(rec[indKey]))}`;
             return [
               `<strong>${escapeHtml(rec.nombre_normalizado)}</strong> (${escapeHtml(rec.tipo_gobierno)})`,
-              `Provincia: ${escapeHtml(titleCaseEs(rec.provincia))} · Ubigeo ${escapeHtml(rec.ubigeo)}`,
+              `Provincia: ${escapeHtml(rec.provincia_label)} · Ubigeo ${escapeHtml(rec.ubigeo)}`,
               statusLine,
               `PIM: ${fmtSolesM(rec.pim, 2)} | Devengado: ${fmtSolesM(rec.devengado, 2)}`,
               `Avance: ${fmtPct(rec.avance_pct, 1)} | Per cápita: ${fmtPerCapita(rec.gasto_per_capita)}`,
@@ -1557,7 +1701,7 @@
           r.gob_id,
           r.nombre_normalizado,
           r.tipo_gobierno,
-          r.provincia,
+          r.provincia_label,
           r.pim !== null ? r.pim.toFixed(2) : "",
           r.devengado !== null ? r.devengado.toFixed(2) : "",
           r.avance_pct !== null ? r.avance_pct.toFixed(2) : "",
@@ -1572,14 +1716,14 @@
   }
 
   function getFilteredTerritoryRows() {
-    const q = (document.getElementById("ter-search").value || "").trim().toLowerCase();
+    const q = stripAccents((document.getElementById("ter-search").value || "").trim());
     const prov = document.getElementById("ter-prov-filter").value;
     const { key, dir } = state.territorySort;
 
     let rows = state.territoryRows.filter((r) => {
       if (prov && r.provincia !== prov) return false;
       if (q) {
-        const hay = `${r.nombre_normalizado} ${r.distrito} ${r.provincia} ${r.ubigeo}`.toLowerCase();
+        const hay = stripAccents(`${r.nombre_normalizado} ${r.distrito} ${r.provincia_label} ${r.ubigeo}`);
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1628,9 +1772,9 @@
       .map(
         (r) => `
       <tr class="clickable" data-gob="${escapeHtml(r.gob_id)}" data-prov="${escapeHtml(r.provincia)}">
-        <td>${escapeHtml(r.nombre_normalizado)}</td>
+        <td title="${escapeHtml(r.nombre_normalizado)}">${escapeHtml(r.nombre_normalizado)}</td>
         <td><span class="pill-tipo${r.tipo_gobierno === "MP" ? " mp" : ""}">${escapeHtml(r.tipo_gobierno)}</span></td>
-        <td>${escapeHtml(titleCaseEs(r.provincia))}</td>
+        <td>${escapeHtml(r.provincia_label)}</td>
         <td class="num">${fmtCell(r.pim, (v) => fmtSolesMPlain(v, 1))}</td>
         <td class="num">${fmtCell(r.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
         <td class="num">${fmtCell(r.avance_pct, (v) => fmtPct(v, 1))}</td>
@@ -1832,6 +1976,13 @@
     // Tabla comparativa (12 departamentos ordenados descendente + referencias)
     document.getElementById("cmp-table-title").textContent =
       `Tabla comparativa — ${nivelTxt} (${anio})`;
+    const cmpTableNote = document.getElementById("cmp-table-note");
+    if (cmpTableNote) {
+      cmpTableNote.textContent =
+        nivel === "R"
+          ? "Nunca se mezclan niveles de gobierno. Gobiernos Regionales excluyen MML (régimen especial) y Mancomunidades; el per cápita de Lima (GR Lima Provincias) y del promedio nacional GR descuenta la provincia de Lima (1501) según INEI 2018–2026 (2012–2017: Sin dato)."
+          : "Nunca se mezclan niveles de gobierno. El agregado municipal departamental incluye todas las municipalidades del departamento (en Lima, las 171 municipalidades incluida Lima Metropolitana) y excluye Mancomunidades Municipales.";
+    }
 
     const sortedDesc = [...rows].reverse();
     const tbody = document.getElementById("cmp-tbody");
@@ -2026,11 +2177,11 @@
     sel.innerHTML = "";
     const munis = state.catalogo.gobiernos
       .filter((g) => String(g.dep_code).padStart(2, "0") === depCode && g.nivel === "M")
-      .sort((a, b) => a.nombre_normalizado.localeCompare(b.nombre_normalizado, "es"));
+      .sort((a, b) => gobDisplayName(a).localeCompare(gobDisplayName(b), "es"));
     for (const m of munis) {
       const opt = document.createElement("option");
       opt.value = m.gob_id;
-      opt.textContent = `${m.nombre_normalizado} (${titleCaseEs(m.provincia)})`;
+      opt.textContent = `${gobDisplayName(m)} (${provLabel(m.provincia)})`;
       sel.appendChild(opt);
     }
     // Preseleccionar Megantoni en Cusco o Pisco en Ica si existe para mostrar caso real útil
@@ -2047,7 +2198,13 @@
     const years = state.resumenNacional.metadata.anios_disponibles.map(Number);
     const currentYear = Number(state.resumenNacional.metadata.anio_en_curso);
     const cutoffIso = state.resumenNacional.metadata.fecha_corte_ultimo_anio || "";
-    const cutoffMonth = cutoffIso.length >= 7 ? parseInt(cutoffIso.slice(5, 7), 10) : 12;
+    const cutoffMatch = cutoffIso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const cutoffMonth = cutoffMatch ? parseInt(cutoffMatch[2], 10) : 12;
+    const cutoffDay = cutoffMatch ? parseInt(cutoffMatch[3], 10) : 31;
+    const daysInCutoffMonth = new Date(currentYear, cutoffMonth, 0).getDate();
+    const isPartialCutoffMonth = Boolean(cutoffMatch && cutoffDay < daysInCutoffMonth);
+    const cutoffShort = cutoffMatch ? `${cutoffMatch[3]}-${cutoffMatch[2]}` : "";
+    const cutoffMonthShort = `${MESES_CORTOS[cutoffMonth - 1] || "Dic"}.`;
 
     let gobId = ambito;
     let gobLabel = "";
@@ -2066,7 +2223,7 @@
       }
       gobId = document.getElementById("ten-muni").value;
       metaGob = state.catalogoById.get(gobId);
-      gobLabel = metaGob ? metaGob.nombre_normalizado : gobId;
+      gobLabel = metaGob ? gobDisplayName(metaGob) : gobId;
       nivelRef = "M";
       isDistrict = true;
 
@@ -2104,7 +2261,7 @@
       );
       if (metaGob && Number(metaGob.primer_anio) > years[0]) {
         notes.push(
-          `${metaGob.nombre_normalizado} registra datos SIAF desde ${metaGob.primer_anio} (distrito creado después de 2012); los años anteriores aparecen vacíos.`
+          `${gobLabel} registra datos SIAF desde ${metaGob.primer_anio} (distrito creado después de 2012); los años anteriores aparecen vacíos.`
         );
       }
     }
@@ -2338,6 +2495,14 @@
     // 5D. Curva mensual acumulada (% del PIM anual): año en curso trazo grueso rojo, previos gris fino
     document.getElementById("ten-chart-mensual-title").textContent =
       `Curva mensual acumulada de ejecución (% del PIM anual), enero–diciembre — ${gobLabel}`;
+    const mensualUnitEl = document.getElementById("ten-chart-mensual-unit");
+    if (mensualUnitEl) {
+      const partialNote = isPartialCutoffMonth
+        ? `; ${cutoffMonthShort} parcial, corte ${cutoffShort}`
+        : "";
+      mensualUnitEl.textContent =
+        `Unidad: porcentaje acumulado del PIM anual (%). Trazo grueso rojo: año en curso (${currentYear}${partialNote}). Trazos finos grises: años anteriores (${years[0]}–${currentYear - 1}).`;
+    }
 
     const mensualSeries = [];
     for (const y of years) {
@@ -2349,7 +2514,31 @@
       const isPrev = y === currentYear - 1;
       const pctArr = arr.map((acumVal, idx) => {
         if (isCurrent && idx + 1 > cutoffMonth) return null;
-        return Number(((Number(acumVal) / pim) * 100).toFixed(2));
+        const val = Number(((Number(acumVal) / pim) * 100).toFixed(2));
+        if (isCurrent && isPartialCutoffMonth && idx + 1 === cutoffMonth) {
+          return {
+            value: val,
+            symbol: "emptyCircle",
+            symbolSize: 8,
+            itemStyle: { color: "#FFFFFF", borderColor: COLORS.red, borderWidth: 2.5 },
+            label: {
+              show: true,
+              position: "top",
+              align: "right",
+              distance: 8,
+              formatter: `${cutoffMonthShort} parcial\n(corte ${cutoffShort})`,
+              color: COLORS.redDark,
+              fontSize: 10,
+              fontWeight: 600,
+              backgroundColor: "rgba(255,255,255,0.9)",
+              borderColor: "#F2C6C4",
+              borderWidth: 1,
+              borderRadius: 4,
+              padding: [2, 5],
+            },
+          };
+        }
+        return val;
       });
       mensualSeries.push({
         name: String(y),
@@ -2378,19 +2567,25 @@
           type: "scroll",
           textStyle: { fontSize: 11, color: COLORS.ink },
         },
-        grid: { left: 52, right: 24, top: 36, bottom: 28 },
+        grid: { left: 52, right: 26, top: 36, bottom: 28 },
         tooltip: {
           trigger: "axis",
           formatter: (params) => {
             const mes = params[0].axisValue;
+            const mesIdx = params[0].dataIndex;
+            const isPartialSlot = isPartialCutoffMonth && mesIdx === cutoffMonth - 1;
             const sorted = [...params]
               .filter((p) => isNum(p.value))
               .sort((a, b) => Number(b.seriesName) - Number(a.seriesName));
             const lines = [`<strong>${escapeHtml(mes)} — ${escapeHtml(gobLabel)}</strong>`];
             for (const p of sorted.slice(0, 8)) {
-              const bold = Number(p.seriesName) === currentYear;
+              const isCurr = Number(p.seriesName) === currentYear;
+              const suffix =
+                isCurr && isPartialSlot
+                  ? ` (${cutoffMonthShort} parcial, corte ${cutoffShort})`
+                  : "";
               lines.push(
-                `${p.marker}${bold ? "<strong>" : ""}${p.seriesName}: ${fmtPct(p.value, 1)}${bold ? "</strong>" : ""}`
+                `${p.marker}${isCurr ? "<strong>" : ""}${p.seriesName}${suffix}: ${fmtPct(p.value, 1)}${isCurr ? "</strong>" : ""}`
               );
             }
             if (sorted.length > 8) {

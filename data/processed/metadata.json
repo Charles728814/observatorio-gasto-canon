@@ -42,7 +42,7 @@
     "APURIMAC",
     "PUNO"
   ],
-  "nota_mml": "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio nacional de Gobiernos Regionales.",
+  "nota_mml": "La Municipalidad Metropolitana de Lima (Pliego 465, régimen especial) se excluye del promedio nacional de Gobiernos Regionales. En consistencia con esa exclusión, el denominador poblacional del GR Lima (Pliego 463, Lima Provincias) y del promedio ponderado nacional de GR (25 GR) descuenta la provincia de Lima (ubigeo 1501, Lima Metropolitana) según la serie provincial INEI 2018-2026 (2012-2017 queda sin dato, sin interpolar).",
   "nota_mancomunidades": "Las Mancomunidades Regionales (sector 98) y Mancomunidades Municipales (SEC_EJEC 35xxxx) se excluyen de los conteos y promedios de GR y municipalidades.",
   "cortes_por_anio": {
     "2012": {
