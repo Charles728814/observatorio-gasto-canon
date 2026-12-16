@@ -361,6 +361,8 @@
     proyRegSort: { key: "pim", dir: "desc" },
     proyGovRows: [],
     proyRegAlertRows: [],
+    lastProyTop10Args: null,
+    lastProyTop10Tier: null,
     lastGasExport: null,
     lastCmpExport: null,
     lastTenExport: null,
@@ -464,6 +466,13 @@
       const el = document.getElementById(id);
       if (el && activePanel.contains(el)) {
         ch.resize();
+      }
+    }
+    if (state.activeTab === "proyectos" && state.lastProyTop10Args) {
+      const top10El = document.getElementById("chart-proy-top10");
+      const width = (top10El && top10El.clientWidth) || window.innerWidth;
+      if (getProyTop10Tier(width) !== state.lastProyTop10Tier) {
+        renderProyTop10Chart(...state.lastProyTop10Args);
       }
     }
   }
@@ -2800,7 +2809,26 @@
 
   function truncateLabel(str, maxLen) {
     if (!str) return "";
-    return str.length > maxLen ? `${str.slice(0, maxLen - 1)}…` : str;
+    if (str.length <= maxLen) return str;
+    return `${str.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+  }
+
+  function getProyTop10Tier(width) {
+    if (width <= 560) return "mobile";
+    if (width <= 900) return "tablet";
+    return "desktop";
+  }
+
+  function formatProyAxisLabel(row, tier) {
+    const cui = String(row.cui || "").trim();
+    const prefix = row.generico ? "[Genérico] " : "";
+    const limits = {
+      mobile: row.generico ? 8 : 13,
+      tablet: row.generico ? 18 : 26,
+      desktop: row.generico ? 30 : 38,
+    };
+    const shortName = truncateLabel(String(row.nombre || "").trim(), limits[tier] || 38);
+    return shortName ? `${prefix}${cui} · ${shortName}` : `${prefix}${cui}`;
   }
 
   async function renderProyectos() {
@@ -3021,6 +3049,12 @@
 
     const chart = getChart("chart-proy-top10");
     if (!chart) return;
+    const chartEl = document.getElementById("chart-proy-top10");
+    const chartWidth = (chartEl && chartEl.clientWidth) || window.innerWidth;
+    const tier = getProyTop10Tier(chartWidth);
+    const isMobile = tier === "mobile";
+    state.lastProyTop10Args = [govRows, gobDisplay, anio, noExistia, isCurrentYear, cutoffPhrase];
+    state.lastProyTop10Tier = tier;
 
     const top10 = [...govRows]
       .sort((a, b) => b.pim - a.pim || b.devengado - a.devengado || a.cui.localeCompare(b.cui))
@@ -3048,12 +3082,7 @@
       return;
     }
 
-    const isMobile = window.innerWidth <= 600;
-    const maxChars = isMobile ? 22 : 44;
-    const labels = top10.map((r) => {
-      const prefix = r.generico ? "[Genérico] " : "";
-      return truncateLabel(`${prefix}${r.cui} · ${r.nombre}`, maxChars);
-    });
+    const byCui = new Map(top10.map((r) => [String(r.cui), r]));
 
     chart.setOption(
       {
@@ -3064,10 +3093,11 @@
           textStyle: { fontSize: 11.5, color: COLORS.ink },
         },
         grid: {
-          left: isMobile ? 148 : 275,
-          right: isMobile ? 22 : 52,
+          left: isMobile ? 8 : 10,
+          right: isMobile ? 16 : 44,
           top: 34,
           bottom: 26,
+          containLabel: true,
         },
         tooltip: {
           trigger: "axis",
@@ -3100,19 +3130,25 @@
         },
         xAxis: {
           type: "value",
+          splitNumber: isMobile ? 3 : 5,
           axisLabel: {
             formatter: (v) => fmtNum(v, 0),
             color: COLORS.muted,
-            fontSize: 11,
+            fontSize: isMobile ? 10 : 11,
           },
           splitLine: { lineStyle: { color: "#EEF0F3" } },
         },
         yAxis: {
           type: "category",
-          data: labels,
+          data: top10.map((r) => String(r.cui)),
           axisLabel: {
+            interval: 0,
             color: COLORS.ink,
             fontSize: isMobile ? 10 : 11,
+            formatter: (cui) => {
+              const row = byCui.get(String(cui));
+              return row ? formatProyAxisLabel(row, tier) : String(cui);
+            },
           },
           axisLine: { lineStyle: { color: "#D5DAE0" } },
         },
