@@ -1,0 +1,90 @@
+name: Actualizar datos y desplegar Observatorio
+
+on:
+  schedule:
+    # Cada 3 días a las 11:00 UTC (06:00 hora de Lima)
+    - cron: "0 11 */3 * *"
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "Año a actualizar ('auto' para año en curso o ej. '2026')"
+        required: false
+        default: "auto"
+        type: string
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "actualizar-observatorio"
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    name: Descargar, validar y actualizar datos MEF
+    runs-on: ubuntu-latest
+    outputs:
+      updated: ${{ steps.commit.outputs.updated }}
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalar dependencias mínimas
+        run: pip install -r requirements.txt
+
+      - name: Ejecutar scraper incremental y validaciones
+        run: |
+          TARGET_YEAR="${{ github.event.inputs.year || 'auto' }}"
+          python -m scraper.run --year "${TARGET_YEAR}" --force --log-file run_incremental.log
+
+      - name: Ejecutar pruebas de integridad
+        run: python -m unittest discover -s tests -v
+
+      - name: Hacer commit de data/processed/ solo si hubo cambios
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/processed/
+          if git diff --cached --quiet; then
+            echo "Sin cambios en data/processed/."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          else
+            CORTE=$(python -c "import json; print(json.load(open('data/processed/metadata.json', encoding='utf-8')).get('fecha_corte_ultimo_anio', 'sin-fecha'))")
+            git commit -m "Actualizar datos SIAF-MEF (corte ${CORTE})"
+            git push
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Preparar artefacto estático para GitHub Pages
+        run: |
+          mkdir -p _pages_dist/data
+          cp -r site/. _pages_dist/
+          cp -r data/processed/. _pages_dist/data/
+
+      - name: Subir artefacto de GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_pages_dist"
+
+  desplegar:
+    name: Desplegar sitio en GitHub Pages
+    needs: actualizar
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Desplegar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
