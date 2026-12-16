@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="es-PE">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Observatorio del gasto subnacional en regiones con canon – Grupo Estrategia</title>
+  <meta name="description" content="Seguimiento público de la ejecución presupuestal 2012–2026 en Cusco, Ica, sus 159 municipalidades, 10 departamentos comparadores y promedios nacionales. Unidad de Análisis Sociopolítico – Grupo Estrategia." />
+  <link rel="icon" type="image/png" href="assets/favicon_ge_192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <img src="assets/logo_ge.svg" alt="Grupo Estrategia" class="brand-logo" width="150" height="44" />
+        <div class="brand-divider" aria-hidden="true"></div>
+        <div class="brand-titles">
+          <h1>Observatorio del gasto subnacional en regiones con canon</h1>
+          <p class="brand-subtitle">Ejecución presupuestal SIAF-MEF (2012–2026) · Cusco, Ica y departamentos comparadores</p>
+        </div>
+      </div>
+      <div class="cutoff-badge" id="cutoff-badge" aria-live="polite">
+        <span class="cutoff-label">Fecha de corte MEF</span>
+        <strong id="cutoff-date">Cargando…</strong>
+      </div>
+    </div>
+    <nav class="tabs-bar" aria-label="Secciones del observatorio">
+      <div class="container tabs-inner" role="tablist">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="resumen" id="tab-btn-resumen">1. Resumen</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="gasto" id="tab-btn-gasto">2. ¿En qué se gasta?</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="territorio" id="tab-btn-territorio">3. Territorio</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="comparacion" id="tab-btn-comparacion">4. Comparación</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="tendencia" id="tab-btn-tendencia">5. Tendencia 2012–2026</button>
+        <button class="tab-btn tab-btn-meta" role="tab" aria-selected="false" data-tab="metodologia" id="tab-btn-metodologia">Metodología</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <div id="global-status" class="status-banner hidden" role="status"></div>
+
+    <!-- PESTAÑA 1: RESUMEN -->
+    <section id="panel-resumen" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-resumen">
+      <div class="controls-bar">
+        <div class="control-group">
+          <label for="res-anio">Año</label>
+          <select id="res-anio"></select>
+        </div>
+        <div class="control-group">
+          <label for="res-moneda">Escala monetaria</label>
+          <select id="res-moneda">
+            <option value="corriente">Soles corrientes</option>
+            <option value="constante">Soles constantes de 2025 (IPC Lima BCRP)</option>
+          </select>
+        </div>
+        <div class="controls-spacer"></div>
+        <button type="button" class="btn-secondary" id="btn-csv-resumen">Descargar CSV</button>
+      </div>
+
+      <div class="kpi-grid" id="res-kpis"></div>
+
+      <div class="charts-grid two-col">
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="res-chart-gr-title">Avance de ejecución presupuestal (% del PIM) — Gobiernos Regionales</h2>
+            <p class="chart-unit">Unidad: porcentaje del PIM (%). Barras rojas: regiones focales. Líneas verticales: promedio ponderado y mediana nacional (25 GR).</p>
+          </div>
+          <div id="chart-res-gr" class="chart-box chart-tall"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="res-chart-muni-title">Avance de ejecución presupuestal (% del PIM) — Agregado municipal departamental</h2>
+            <p class="chart-unit">Unidad: porcentaje del PIM (%). Barras rojas: regiones focales. Líneas verticales: promedio ponderado y mediana nacional municipal.</p>
+          </div>
+          <div id="chart-res-muni" class="chart-box chart-tall"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+      </div>
+
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="res-chart-canon-title">Canon, regalías y FOCAM (transferencias acreditadas) por concepto — Cusco e Ica</h2>
+          <p class="chart-unit">Unidad: S/ millones (soles corrientes acreditados). Incluye únicamente conceptos de canon, regalías y FOCAM (excluye renta de aduanas, participaciones, fondos y Plan de Incentivos).</p>
+        </div>
+        <div id="chart-res-canon" class="chart-box chart-medium"></div>
+        <p class="chart-source">Fuente: MEF – Portal de Datos Abiertos (Transferencias de fondos y asignaciones financieras). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+    </section>
+
+    <!-- PESTAÑA 2: ¿EN QUÉ SE GASTA? -->
+    <section id="panel-gasto" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gasto">
+      <div class="controls-bar">
+        <div class="control-group">
+          <label for="gas-region">Región</label>
+          <select id="gas-region">
+            <option value="08">Cusco</option>
+            <option value="11">Ica</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label for="gas-provincia">Provincia / Nivel</label>
+          <select id="gas-provincia"></select>
+        </div>
+        <div class="control-group control-wide">
+          <label for="gas-gobierno">Gobierno (GR o Municipalidad)</label>
+          <select id="gas-gobierno"></select>
+        </div>
+        <div class="control-group">
+          <label for="gas-anio">Año</label>
+          <select id="gas-anio"></select>
+        </div>
+        <div class="controls-spacer"></div>
+        <button type="button" class="btn-secondary" id="btn-csv-gasto">Descargar CSV</button>
+      </div>
+
+      <div id="gas-notice" class="notice-box hidden"></div>
+      <div class="summary-strip" id="gas-summary"></div>
+
+      <div class="charts-grid two-col">
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="gas-chart-func-title">Gasto por función (PIM y devengado)</h2>
+            <p class="chart-unit">Unidad: S/ millones (principales funciones ordenadas por devengado).</p>
+          </div>
+          <div id="chart-gas-func" class="chart-box chart-medium"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="gas-chart-gen-title">Gasto por genérica (inversión frente a gasto corriente)</h2>
+            <p class="chart-unit">Unidad: S/ millones. Resaltada en rojo: Genérica 2.6 Adquisición de activos no financieros (inversión).</p>
+          </div>
+          <div id="chart-gas-gen" class="chart-box chart-medium"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="gas-chart-rubro-title">Gasto por fuente y rubro de financiamiento</h2>
+            <p class="chart-unit">Unidad: S/ millones. Resaltado en rojo: Rubro 18 (Canon y sobrecanon, regalías, renta de aduanas y participaciones).</p>
+          </div>
+          <div id="chart-gas-rubro" class="chart-box chart-medium"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="gas-chart-canon-title">Canon, regalías y FOCAM (transferencias acreditadas) por concepto</h2>
+            <p class="chart-unit" id="gas-canon-note">Unidad: S/ millones (soles corrientes). Excluye renta de aduanas, participaciones, fondos y Plan de Incentivos.</p>
+          </div>
+          <div id="chart-gas-canon" class="chart-box chart-medium"></div>
+          <p class="chart-source">Fuente: MEF – Portal de Datos Abiertos (Transferencias de fondos y asignaciones financieras). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 3: TERRITORIO -->
+    <section id="panel-territorio" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-territorio">
+      <div class="controls-bar">
+        <div class="control-group">
+          <label for="ter-region">Región</label>
+          <select id="ter-region">
+            <option value="08">Cusco (116 distritos)</option>
+            <option value="11">Ica (43 distritos)</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label for="ter-anio">Año</label>
+          <select id="ter-anio"></select>
+        </div>
+        <div class="control-group control-wide">
+          <label for="ter-indicador">Indicador del mapa</label>
+          <select id="ter-indicador">
+            <option value="avance_pct">Avance de ejecución (% del PIM)</option>
+            <option value="gasto_per_capita">Gasto per cápita (S/ por habitante)</option>
+            <option value="participacion_inversion_pct">Participación de inversión – Genérica 2.6 (%)</option>
+            <option value="peso_rubro18_pct">Peso del Rubro 18 en el devengado (%)</option>
+            <option value="canon_regalias_focam_acreditado">Canon, regalías y FOCAM – transferencias (S/ millones)</option>
+          </select>
+        </div>
+        <div class="controls-spacer"></div>
+        <button type="button" class="btn-secondary" id="btn-csv-territorio">Descargar CSV</button>
+      </div>
+
+      <div id="ter-notice" class="notice-box hidden"></div>
+
+      <div class="territory-layout">
+        <article class="chart-card map-card">
+          <div class="chart-header">
+            <h2 id="ter-map-title">Mapa distrital — Cusco</h2>
+            <p class="chart-unit" id="ter-map-subtitle"></p>
+          </div>
+          <div id="chart-ter-map" class="chart-box chart-map"></div>
+          <div class="map-legend-extra">
+            <span class="hatch-swatch" aria-hidden="true"></span>
+            <span>Gris rayado: <strong>Sin dato</strong> (distrito aún no creado, PIM igual a cero o sin serie poblacional distrital INEI en 2012–2017).</span>
+          </div>
+          <p class="chart-source" id="ter-map-source">Fuente: MEF – SIAF (Datos Abiertos), INEI (población distrital 2018–2026) e IDEP (límites distritales). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+
+        <article class="chart-card table-card">
+          <div class="table-toolbar">
+            <div class="control-group">
+              <label for="ter-search">Buscar distrito</label>
+              <input type="search" id="ter-search" placeholder="Nombre de distrito o provincia…" />
+            </div>
+            <div class="control-group">
+              <label for="ter-prov-filter">Provincia</label>
+              <select id="ter-prov-filter"></select>
+            </div>
+            <span class="table-count" id="ter-table-count"></span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="ter-table">
+              <thead>
+                <tr>
+                  <th data-sort="distrito">Municipalidad</th>
+                  <th data-sort="tipo_gobierno">Tipo</th>
+                  <th data-sort="provincia">Provincia</th>
+                  <th data-sort="pim" class="num">PIM (S/ M)</th>
+                  <th data-sort="devengado" class="num">Devengado (S/ M)</th>
+                  <th data-sort="avance_pct" class="num">Avance (%)</th>
+                  <th data-sort="gasto_per_capita" class="num">Per cápita (S/)</th>
+                  <th data-sort="participacion_inversion_pct" class="num">Inversión (%)</th>
+                  <th data-sort="peso_rubro18_pct" class="num">Rubro 18 (%)</th>
+                  <th data-sort="canon_regalias_focam_acreditado" class="num">Canon/Reg./FOCAM (S/ M)</th>
+                </tr>
+              </thead>
+              <tbody id="ter-tbody"></tbody>
+            </table>
+          </div>
+          <p class="table-footnote">Haga clic en un encabezado para ordenar o en una fila para abrir el detalle del gobierno en la pestaña 2. Rubro 18: Canon y sobrecanon, regalías, renta de aduanas y participaciones.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 4: COMPARACIÓN -->
+    <section id="panel-comparacion" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-comparacion">
+      <div class="controls-bar">
+        <div class="control-group">
+          <label for="cmp-nivel">Nivel de gobierno</label>
+          <select id="cmp-nivel">
+            <option value="R">Gobiernos Regionales (GR)</option>
+            <option value="M_DEP">Agregado municipal departamental</option>
+          </select>
+        </div>
+        <div class="control-group">
+          <label for="cmp-anio">Año</label>
+          <select id="cmp-anio"></select>
+        </div>
+        <div class="control-group control-wide">
+          <label for="cmp-indicador">Indicador</label>
+          <select id="cmp-indicador">
+            <option value="avance_pct">Avance de ejecución (% del PIM)</option>
+            <option value="gasto_per_capita">Gasto per cápita (S/ por habitante)</option>
+            <option value="participacion_inversion_pct">Participación de inversión – Genérica 2.6 (%)</option>
+            <option value="canon_regalias_focam_acreditado">Canon, regalías y FOCAM – transferencias (S/ millones)</option>
+            <option value="peso_rubro18_pct">Peso del Rubro 18 en el devengado (%)</option>
+          </select>
+        </div>
+        <div class="controls-spacer"></div>
+        <button type="button" class="btn-secondary" id="btn-csv-comparacion">Descargar CSV</button>
+      </div>
+
+      <div class="charts-grid two-col">
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="cmp-chart-rank-title">Comparación departamental</h2>
+            <p class="chart-unit" id="cmp-chart-rank-unit"></p>
+          </div>
+          <div id="chart-cmp-rank" class="chart-box chart-tall"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos / Transferencias) e INEI (población departamental 2012–2026). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2>Transferencias acumuladas de canon, regalías y FOCAM (2012–2025) por concepto</h2>
+            <p class="chart-unit">Unidad: S/ millones (soles corrientes acreditados, GR + municipalidades). Base de selección de los 10 departamentos comparadores (excluye renta de aduanas, participaciones y fondos).</p>
+          </div>
+          <div id="chart-cmp-acum" class="chart-box chart-tall"></div>
+          <p class="chart-source">Fuente: MEF – Portal de Datos Abiertos (Transferencias de fondos y asignaciones financieras, 2012–2025). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+      </div>
+
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="cmp-table-title">Tabla comparativa — Cusco, Ica, 10 comparadores y referencias nacionales</h2>
+          <p class="chart-unit">Nunca se mezclan niveles de gobierno. Gobiernos Regionales excluyen MML (régimen especial) y Mancomunidades.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Departamento / Referencia</th>
+                <th>Grupo</th>
+                <th class="num">PIM (S/ M)</th>
+                <th class="num">Devengado (S/ M)</th>
+                <th class="num">Avance (%)</th>
+                <th class="num">Per cápita (S/)</th>
+                <th class="num">Inversión (%)</th>
+                <th class="num">Rubro 18 (%)</th>
+                <th class="num">Canon/Reg./FOCAM (S/ M)</th>
+              </tr>
+            </thead>
+            <tbody id="cmp-tbody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- PESTAÑA 5: TENDENCIA 2012-2026 -->
+    <section id="panel-tendencia" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-tendencia">
+      <div class="controls-bar">
+        <div class="control-group">
+          <label for="ten-ambito">Ámbito</label>
+          <select id="ten-ambito">
+            <option value="GR_446">GR Cusco</option>
+            <option value="MDEP_08">Municipalidades de Cusco (agregado)</option>
+            <option value="GR_449">GR Ica</option>
+            <option value="MDEP_11">Municipalidades de Ica (agregado)</option>
+            <option value="MUNI_08">Municipalidad específica de Cusco…</option>
+            <option value="MUNI_11">Municipalidad específica de Ica…</option>
+          </select>
+        </div>
+        <div class="control-group control-wide hidden" id="ten-muni-group">
+          <label for="ten-muni">Municipalidad</label>
+          <select id="ten-muni"></select>
+        </div>
+        <div class="control-group">
+          <label for="ten-moneda">Escala monetaria</label>
+          <select id="ten-moneda">
+            <option value="corriente">Soles corrientes</option>
+            <option value="constante">Soles constantes de 2025 (IPC Lima BCRP)</option>
+          </select>
+        </div>
+        <div class="controls-spacer"></div>
+        <button type="button" class="btn-secondary" id="btn-csv-tendencia">Descargar CSV</button>
+      </div>
+
+      <div id="ten-notice" class="notice-box hidden"></div>
+
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="ten-chart-montos-title">PIM y devengado anuales (2012–2026)</h2>
+          <p class="chart-unit" id="ten-chart-montos-unit">Unidad: S/ millones. Los años sin registro SIAF (p. ej. distritos creados después de 2012) se muestran como huecos vacíos.</p>
+        </div>
+        <div id="chart-ten-montos" class="chart-box chart-medium"></div>
+        <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos) y BCRP (IPC Lima PN38705PM para soles constantes 2025). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+
+      <div class="charts-grid two-col">
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="ten-chart-avance-title">Avance de ejecución anual (% del PIM), 2012–2026</h2>
+            <p class="chart-unit">Unidad: porcentaje (%). Línea roja: gobierno seleccionado. Línea discontinua: promedio ponderado nacional del mismo nivel.</p>
+          </div>
+          <div id="chart-ten-avance" class="chart-box chart-medium"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+
+        <article class="chart-card">
+          <div class="chart-header">
+            <h2 id="ten-chart-pc-title">Gasto per cápita anual (2012–2026)</h2>
+            <p class="chart-unit" id="ten-chart-pc-unit">Unidad: S/ por habitante. Los periodos sin dato poblacional (2012–2017 a nivel distrital) muestran el hueco sin interpolación.</p>
+          </div>
+          <div id="chart-ten-pc" class="chart-box chart-medium"></div>
+          <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos) e INEI (población distrital 2018–2026 / departamental 2012–2026). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        </article>
+      </div>
+
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="ten-chart-mensual-title">Curva mensual acumulada de ejecución (% del PIM anual), enero–diciembre</h2>
+          <p class="chart-unit">Unidad: porcentaje acumulado del PIM anual (%). Trazo grueso rojo: año en curso (2026). Trazos finos grises: años anteriores (2012–2025).</p>
+        </div>
+        <div id="chart-ten-mensual" class="chart-box chart-medium"></div>
+        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+    </section>
+
+    <!-- METODOLOGÍA -->
+    <section id="panel-metodologia" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-metodologia">
+      <article class="method-card">
+        <h2>Metodología, fuentes y definiciones</h2>
+        <p class="method-intro">Este observatorio presenta datos públicos oficiales de ejecución presupuestal y transferencias intergubernamentales para el Gobierno Regional de Cusco, el Gobierno Regional de Ica, sus 159 municipalidades provinciales y distritales (116 en Cusco y 43 en Ica), los 10 departamentos comparadores con mayores transferencias de canon, regalías y FOCAM, y los promedios nacionales por nivel de gobierno (serie 2012–2026).</p>
+
+        <div class="method-grid">
+          <section class="method-block">
+            <h3>1. Fuentes de datos</h3>
+            <ul>
+              <li><strong>Ejecución presupuestal (fuente primaria):</strong> MEF – Portal de Datos Abiertos, conjunto <em>Presupuesto y Ejecución de Gasto – Devengado Mensual</em> (actualización diaria para el año en curso; contraste exacto al centavo contra SIAF – Consulta Amigable).</li>
+              <li><strong>Transferencias por concepto:</strong> MEF – Portal de Datos Abiertos, <em>Transferencias de fondos y asignaciones financieras</em> (2012–2026).</li>
+              <li><strong>Población:</strong> INEI – <em>Población total proyectada al 30 de junio por departamento, provincia y distrito, 2018–2026</em> (para municipalidades distritales y provinciales) y <em>Boletín Especial N.° 25</em> (para totales departamentales y nacionales 2012–2026).</li>
+              <li><strong>Deflactor a soles constantes:</strong> BCRP – Índice de Precios al Consumidor de Lima Metropolitana (serie <code>PN38705PM</code>, promedio anual, base 2025 = 1,0000).</li>
+              <li><strong>Límites distritales:</strong> IDEP – capa oficial <em>Límite Distrital</em> (<code>FeatureServer/5</code>), simplificada preservando topología.</li>
+            </ul>
+          </section>
+
+          <section class="method-block">
+            <h3>2. Definiciones presupuestales</h3>
+            <ul>
+              <li><strong>PIA:</strong> Presupuesto Institucional de Apertura aprobado al inicio del año fiscal.</li>
+              <li><strong>PIM:</strong> Presupuesto Institucional Modificado (presupuesto vigente tras incorporaciones y modificaciones).</li>
+              <li><strong>Devengado:</strong> Gasto ejecutado con obligación de pago formalmente reconocida durante el periodo.</li>
+              <li><strong>Avance (%):</strong> <code>Devengado / PIM × 100</code>. Si el PIM es igual a 0 o no existe registro, se muestra <em>Sin dato</em> (nunca 0 %).</li>
+              <li><strong>Participación de inversión (%):</strong> Proporción del devengado destinada a la <em>Genérica de Gasto 2.6 – Adquisición de Activos No Financieros</em>.</li>
+              <li><strong>Gasto per cápita:</strong> <code>Devengado / Población INEI</code> del mismo año.</li>
+            </ul>
+          </section>
+
+          <section class="method-block">
+            <h3>3. Rubro 18 frente a «Canon, regalías y FOCAM (transferencias)»</h3>
+            <p>En el clasificador presupuestal SIAF-MEF, el <strong>Rubro 18</strong> lleva por nombre oficial <em>«Canon y sobrecanon, regalías, renta de aduanas y participaciones»</em>. Además de los distintos tipos de canon, regalías y el FOCAM, este rubro agrupa la <strong>renta de aduanas</strong>, el <strong>Plan de Incentivos Municipales</strong>, el <strong>FONCOR</strong>, participaciones (FONIPREL, FIDT, FED, COFIDE, entre otras), fondos (FONIE, Mi Riego, APP, desastres) y saldos.</p>
+            <p>Para evitar mezclar recursos extractivos con renta aduanera u otras transferencias, el observatorio reporta por separado el indicador <strong>«Canon, regalías y FOCAM (transferencias)»</strong>, calculado a partir de los montos acreditados de los <strong>13 conceptos</strong> siguientes:</p>
+            <ul class="compact-list" id="method-concepts-list"></ul>
+            <p><strong>Nota sobre Ica:</strong> Las transferencias de este indicador en Ica corresponden a canon minero, regalías mineras, FOCAM (Fondo de Desarrollo Socioeconómico de Camisea) y canon pesquero; Ica no recibe canon gasífero.</p>
+          </section>
+
+          <section class="method-block">
+            <h3>4. Comparadores, promedio y mediana nacional</h3>
+            <ul>
+              <li><strong>10 departamentos comparadores:</strong> Seleccionados como los 10 departamentos (excluidos Cusco e Ica) con mayor monto acumulado de transferencias acreditadas 2012–2025 de canon, regalías y FOCAM: <strong id="method-comparators-text">Áncash, Arequipa, Piura, Tacna, Moquegua, La Libertad, Cajamarca, Lima, Apurímac y Puno</strong>. Callao queda excluido porque casi todo su Rubro 18 proviene de la renta de aduanas.</li>
+              <li><strong>Separación estricta por nivel de gobierno:</strong> Los Gobiernos Regionales se comparan solo contra Gobiernos Regionales (25 GR regulares; se excluye la Municipalidad Metropolitana de Lima, pliego 465 de régimen especial, y las Mancomunidades Regionales del sector 98). Las municipalidades se comparan solo contra municipalidades (se excluyen Mancomunidades Municipales <code>SEC_EJEC 35xxxx</code>).</li>
+              <li><strong>Promedio ponderado y mediana:</strong> El promedio nacional ponderado equivale a la suma del devengado dividida por la suma del PIM; la mediana nacional resume la distribución típica cuando existen gobiernos con presupuestos muy dispares.</li>
+            </ul>
+          </section>
+
+          <section class="method-block">
+            <h3>5. Limitaciones y casos borde</h3>
+            <ul>
+              <li><strong>Población distrital 2012–2017:</strong> La serie oficial distrital del INEI cubre 2018–2026. Para 2012–2017 el gasto per cápita distrital figura como <em>Sin dato</em> y los gráficos muestran el hueco sin interpolar. La serie departamental cubre todo el periodo 2012–2026.</li>
+              <li><strong>Proyección poblacional 2026:</strong> Es una proyección oficial provisional del INEI sujeta a actualización con resultados censales definitivos.</li>
+              <li><strong>Distritos creados después de 2012:</strong> Varios distritos de Cusco (entre ellos Megantoni en 2016; Inkawasi, Villa Virgen y Villa Kintiarina; y Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka en 2021) no registran ejecución SIAF en años anteriores a su creación; se presentan como <em>Sin dato</em>.</li>
+              <li><strong>Año en curso:</strong> Los montos de 2026 reflejan el corte acumulado a la fecha publicada por el MEF (indicada en el encabezado) y se actualizan automáticamente cada 3 días.</li>
+              <li><strong>Cortes del mapa territorial:</strong> Para porcentajes se utilizan intervalos fijos documentados (avance: &lt;50 %, 50–65 %, 65–75 %, 75–85 %, &gt;85 %; inversión y Rubro 18: tramos de 20 puntos porcentuales). Para montos per cápita y transferencias se usan quintiles (5 cuantiles iguales sobre distritos con dato válido).</li>
+            </ul>
+          </section>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <strong>Desarrollado por la Unidad de Análisis Sociopolítico – Grupo Estrategia</strong>
+        <span class="footer-sep">·</span>
+        <span>Solo datos públicos oficiales (MEF – SIAF, INEI, BCRP, IDEP)</span>
+      </div>
+      <div class="footer-links">
+        <button type="button" class="link-btn" id="footer-method-link">Ver metodología y fuentes</button>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/echarts.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

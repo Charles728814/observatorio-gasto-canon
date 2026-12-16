@@ -1,0 +1,2611 @@
+/* ==========================================================================
+   Observatorio del gasto subnacional en regiones con canon – Grupo Estrategia
+   Aplicación estática (sin CDN ni backend). Datos relativos en ./data/
+   ========================================================================== */
+
+(function () {
+  "use strict";
+
+  // --------------------------------------------------------------------------
+  // Paleta GE y catálogos de etiquetas (editar aquí textos/colores de gráficos)
+  // --------------------------------------------------------------------------
+  const COLORS = {
+    red: "#F23F39",
+    redDark: "#B92622",
+    ink: "#282828",
+    muted: "#5A626E",
+    grayBar: "#9AA1AB",
+    grayLight: "#D6DBE1",
+    grayLine: "#C8CDD5",
+    grayPrev: "#7C8490",
+    noDataBg: "#E6E8EC",
+    noDataHatch: "#AEB5BF",
+    // Paleta secuencial neutra-roja para mapas coropléticos (5 tramos)
+    mapScale: ["#F2F3F5", "#E8C5C3", "#E98E8A", "#EC5B55", "#C42621"],
+    // Paleta sobria para desglose de conceptos de canon/regalías/FOCAM
+    conceptPalette: {
+      "Canon gasífero": "#F23F39",
+      "Canon gasífero – Regalías": "#F23F39",
+      "Canon gasífero – Renta": "#C82B26",
+      "Canon minero": "#3F4752",
+      "Regalías": "#737D8A",
+      "Regalía minera": "#737D8A",
+      "Regalía contractual": "#555E6B",
+      "FOCAM": "#E07A5F",
+      "FOCAM – Fondo de Desarrollo de Camisea": "#E07A5F",
+      "Canon petrolero": "#9AA1AB",
+      "Canon hidroenergético": "#B4BBC4",
+      "Canon pesquero": "#CED3DA",
+      "Canon pesquero – Impuesto a la renta": "#B8C0CA",
+      "Canon pesquero – Derechos de pesca": "#D0D6DE",
+      "Canon regional": "#8A94A0",
+      "Canon forestal": "#DFE3E8",
+    },
+  };
+
+  const RUBRO18_OFICIAL =
+    "Rubro 18: Canon y sobrecanon, regalías, renta de aduanas y participaciones";
+
+  const DEP_LABELS = {
+    "01": "Amazonas",
+    "02": "Áncash",
+    "03": "Apurímac",
+    "04": "Arequipa",
+    "05": "Ayacucho",
+    "06": "Cajamarca",
+    "07": "Callao",
+    "08": "Cusco",
+    "09": "Huancavelica",
+    "10": "Huánuco",
+    "11": "Ica",
+    "12": "Junín",
+    "13": "La Libertad",
+    "14": "Lambayeque",
+    "15": "Lima",
+    "16": "Loreto",
+    "17": "Madre de Dios",
+    "18": "Moquegua",
+    "19": "Pasco",
+    "20": "Piura",
+    "21": "Puno",
+    "22": "San Martín",
+    "23": "Tacna",
+    "24": "Tumbes",
+    "25": "Ucayali",
+  };
+
+  const MESES_CORTOS = [
+    "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+    "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+  ];
+
+  const MESES_LARGOS = [
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+  ];
+
+  const REGION_SLUG = { "08": "cusco", "11": "ica" };
+
+  // --------------------------------------------------------------------------
+  // Formateo numérico propio: coma decimal y punto de miles (NO usar es-PE)
+  // --------------------------------------------------------------------------
+  function isNum(v) {
+    return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  }
+
+  function fmtNum(val, decimals) {
+    if (!isNum(val)) return "Sin dato";
+    const d = decimals === undefined ? 1 : decimals;
+    const num = Number(val);
+    const neg = num < 0 ? "-" : "";
+    const fixed = Math.abs(num).toFixed(d);
+    const parts = fixed.split(".");
+    const intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return d > 0 ? `${neg}${intPart},${parts[1]}` : `${neg}${intPart}`;
+  }
+
+  function fmtSolesM(val, decimals) {
+    if (!isNum(val)) return "Sin dato";
+    return `S/ ${fmtNum(Number(val) / 1e6, decimals === undefined ? 1 : decimals)} M`;
+  }
+
+  function fmtSolesMPlain(val, decimals) {
+    if (!isNum(val)) return "Sin dato";
+    return fmtNum(Number(val) / 1e6, decimals === undefined ? 1 : decimals);
+  }
+
+  function fmtSolesExact(val) {
+    if (!isNum(val)) return "Sin dato";
+    return `S/ ${fmtNum(val, 2)}`;
+  }
+
+  function fmtPct(val, decimals) {
+    if (!isNum(val)) return "Sin dato";
+    return `${fmtNum(val, decimals === undefined ? 1 : decimals)} %`;
+  }
+
+  function fmtPerCapita(val) {
+    if (!isNum(val)) return "Sin dato";
+    return `S/ ${fmtNum(val, 0)}`;
+  }
+
+  function fmtCutoffDate(isoDate) {
+    if (!isoDate || typeof isoDate !== "string") return "Sin fecha";
+    const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return isoDate;
+    const day = parseInt(m[3], 10);
+    const monthIdx = parseInt(m[2], 10) - 1;
+    const year = m[1];
+    return `${day} de ${MESES_LARGOS[monthIdx] || m[2]} de ${year}`;
+  }
+
+  function depLabel(depCode, fallback) {
+    const k = String(depCode || "").padStart(2, "0");
+    return DEP_LABELS[k] || fallback || k;
+  }
+
+  function escapeHtml(str) {
+    return String(str === null || str === undefined ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function titleCaseEs(str) {
+    if (!str) return "";
+    const lower = str.toLowerCase();
+    const minor = new Set(["de", "del", "la", "las", "los", "el", "y", "e", "en", "a"]);
+    return lower
+      .split(/\s+/)
+      .map((w, idx) =>
+        idx > 0 && minor.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)
+      )
+      .join(" ");
+  }
+
+  // --------------------------------------------------------------------------
+  // Descarga de CSV (UTF-8 con BOM para compatibilidad directa con Excel)
+  // --------------------------------------------------------------------------
+  function downloadCsv(filename, headers, rows) {
+    const esc = (v) => {
+      if (v === null || v === undefined) return "";
+      const s = String(v);
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [headers.map(esc).join(",")];
+    for (const r of rows) {
+      lines.push(r.map(esc).join(","));
+    }
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // --------------------------------------------------------------------------
+  // Estado global y caché de carga diferida
+  // --------------------------------------------------------------------------
+  const state = {
+    activeTab: "resumen",
+    resumenNacional: null,
+    catalogo: null,
+    catalogoById: new Map(),
+    catalogoByUbigeo: new Map(),
+    cache: {
+      tendenciaAgregada: null,
+      regionResumen: {},
+      regionMensual: {},
+      cortes: {},
+      geo: {},
+    },
+    charts: {},
+    territorySort: { key: "pim", dir: "desc" },
+    territoryRows: [],
+    lastGasExport: null,
+    lastCmpExport: null,
+    lastTenExport: null,
+  };
+
+  async function fetchJson(relPath) {
+    const resp = await fetch(relPath);
+    if (!resp.ok) {
+      throw new Error(`No se pudo cargar ${relPath} (HTTP ${resp.status})`);
+    }
+    return resp.json();
+  }
+
+  async function loadRegionResumen(depCode) {
+    const slug = REGION_SLUG[depCode];
+    if (!state.cache.regionResumen[slug]) {
+      state.cache.regionResumen[slug] = await fetchJson(`data/json/${slug}_resumen.json`);
+    }
+    return state.cache.regionResumen[slug];
+  }
+
+  async function loadRegionMensual(depCode) {
+    const slug = REGION_SLUG[depCode];
+    if (!state.cache.regionMensual[slug]) {
+      state.cache.regionMensual[slug] = await fetchJson(`data/json/${slug}_mensual.json`);
+    }
+    return state.cache.regionMensual[slug];
+  }
+
+  async function loadCortes(depCode, anio) {
+    const slug = REGION_SLUG[depCode];
+    const key = `${slug}_${anio}`;
+    if (!state.cache.cortes[key]) {
+      state.cache.cortes[key] = await fetchJson(`data/json/cortes/${key}.json`);
+    }
+    return state.cache.cortes[key];
+  }
+
+  async function loadGeo(depCode) {
+    const slug = REGION_SLUG[depCode];
+    if (!state.cache.geo[slug]) {
+      const gj = await fetchJson(`data/geo/${slug}_distritos.geojson`);
+      for (const f of gj.features || []) {
+        if (f.properties && f.properties.ubigeo) {
+          f.properties.name = String(f.properties.ubigeo).padStart(6, "0");
+        }
+      }
+      echarts.registerMap(`mapa_${slug}`, gj);
+      state.cache.geo[slug] = gj;
+    }
+    return state.cache.geo[slug];
+  }
+
+  async function loadTendenciaAgregada() {
+    if (!state.cache.tendenciaAgregada) {
+      state.cache.tendenciaAgregada = await fetchJson(
+        "data/json/tendencia_mensual_agregada.json"
+      );
+    }
+    return state.cache.tendenciaAgregada;
+  }
+
+  function getChart(domId) {
+    if (!state.charts[domId]) {
+      const el = document.getElementById(domId);
+      if (!el) return null;
+      state.charts[domId] = echarts.init(el, null, { renderer: "canvas" });
+    }
+    return state.charts[domId];
+  }
+
+  function resizeVisibleCharts() {
+    const activePanel = document.getElementById(`panel-${state.activeTab}`);
+    if (!activePanel) return;
+    for (const [id, ch] of Object.entries(state.charts)) {
+      const el = document.getElementById(id);
+      if (el && activePanel.contains(el)) {
+        ch.resize();
+      }
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    clearTimeout(window._geResizeTimer);
+    window._geResizeTimer = setTimeout(resizeVisibleCharts, 120);
+  });
+
+  function showGlobalError(msg) {
+    const el = document.getElementById("global-status");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+  }
+
+  // --------------------------------------------------------------------------
+  // Utilidades de acceso a datos agregados
+  // --------------------------------------------------------------------------
+  function getComparatorDepCodes() {
+    return state.resumenNacional.comparadores
+      .filter((c) => c.es_comparador)
+      .map((c) => String(c.dep_code).padStart(2, "0"));
+  }
+
+  function getPromNacional(anio, nivel) {
+    return state.resumenNacional.promedios_nacionales.find(
+      (p) => Number(p.anio) === Number(anio) && p.nivel === nivel
+    );
+  }
+
+  function getPromComparadores(anio, nivel) {
+    return (state.resumenNacional.promedios_comparadores || []).find(
+      (p) => Number(p.anio) === Number(anio) && p.nivel === nivel
+    );
+  }
+
+  function getAggRow(anio, gobId) {
+    return state.resumenNacional.gobiernos_agregados.find(
+      (r) => Number(r.anio) === Number(anio) && r.gob_id === gobId
+    );
+  }
+
+  function getAmount(row, fieldBase, moneda) {
+    if (!row) return null;
+    if (moneda === "constante") {
+      const cField = `${fieldBase}_const_2025`;
+      if (isNum(row[cField])) return Number(row[cField]);
+    }
+    return isNum(row[fieldBase]) ? Number(row[fieldBase]) : null;
+  }
+
+  function populateYearSelect(selectId, years, defaultYear) {
+    const sel = document.getElementById(selectId);
+    sel.innerHTML = "";
+    const desc = [...years].sort((a, b) => b - a);
+    for (const y of desc) {
+      const opt = document.createElement("option");
+      opt.value = String(y);
+      opt.textContent = String(y);
+      if (Number(y) === Number(defaultYear)) opt.selected = true;
+      sel.appendChild(opt);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // PESTAÑA 1: RESUMEN
+  // --------------------------------------------------------------------------
+  function renderResumen() {
+    const anio = Number(document.getElementById("res-anio").value);
+    const moneda = document.getElementById("res-moneda").value;
+    const monedaTxt =
+      moneda === "constante" ? "soles constantes de 2025" : "soles corrientes";
+
+    const cardsSpec = [
+      { gobId: "GR_446", title: "GR Cusco", tag: "Gobierno Regional", isIca: false, nivel: "R" },
+      { gobId: "MDEP_08", title: "Municipalidades de Cusco", tag: "Agregado municipal", isIca: false, nivel: "M_DEP" },
+      { gobId: "GR_449", title: "GR Ica", tag: "Gobierno Regional", isIca: true, nivel: "R" },
+      { gobId: "MDEP_11", title: "Municipalidades de Ica", tag: "Agregado municipal", isIca: true, nivel: "M_DEP" },
+    ];
+
+    const kpiContainer = document.getElementById("res-kpis");
+    kpiContainer.innerHTML = "";
+
+    const csvRows = [];
+    for (const spec of cardsSpec) {
+      const row = getAggRow(anio, spec.gobId);
+      const pim = getAmount(row, "pim", moneda);
+      const dev = getAmount(row, "devengado", moneda);
+      const av = row && isNum(row.avance_pct) ? Number(row.avance_pct) : null;
+      const canonTr = row && isNum(row.canon_regalias_focam_acreditado)
+        ? Number(row.canon_regalias_focam_acreditado)
+        : null;
+      const invPct = row && isNum(row.participacion_inversion_pct)
+        ? Number(row.participacion_inversion_pct)
+        : null;
+      const nMunis = row && isNum(row.num_municipalidades) ? Number(row.num_municipalidades) : null;
+      const medMuni = row && isNum(row.avance_mediana_muni_pct)
+        ? Number(row.avance_mediana_muni_pct)
+        : null;
+      const tagText = nMunis ? `${nMunis} municipalidades` : spec.tag;
+      const barW = av !== null ? Math.min(100, Math.max(0, av)) : 0;
+
+      const card = document.createElement("article");
+      card.className = `kpi-card${spec.isIca ? " kpi-ica" : ""}`;
+      card.innerHTML = `
+        <div class="kpi-head">
+          <h2 class="kpi-title">${escapeHtml(spec.title)}</h2>
+          <span class="kpi-tag">${escapeHtml(tagText)}</span>
+        </div>
+        <div class="kpi-main">
+          <span class="kpi-pct">${fmtPct(av, 1)}</span>
+          <span class="kpi-pct-label">${medMuni !== null ? `Mediana dist.: ${fmtPct(medMuni, 1)}` : `Avance ${anio}`}</span>
+        </div>
+        <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${barW.toFixed(1)}%"></div></div>
+        <div class="kpi-metrics">
+          <div class="kpi-metric-item"><span>PIM (${moneda === "constante" ? "const. 2025" : "corriente"})</span><strong>${fmtSolesM(pim, 1)}</strong></div>
+          <div class="kpi-metric-item"><span>Devengado</span><strong>${fmtSolesM(dev, 1)}</strong></div>
+          <div class="kpi-metric-item"><span>Canon, regalías y FOCAM</span><strong>${fmtSolesM(canonTr, 1)}</strong></div>
+          <div class="kpi-metric-item"><span>Inversión (Gen. 2.6)</span><strong>${fmtPct(invPct, 1)}</strong></div>
+        </div>
+      `;
+      kpiContainer.appendChild(card);
+
+      csvRows.push([
+        anio,
+        spec.title,
+        spec.nivel === "R" ? "Gobierno Regional" : "Agregado municipal",
+        monedaTxt,
+        pim !== null ? pim.toFixed(2) : "",
+        dev !== null ? dev.toFixed(2) : "",
+        av !== null ? av.toFixed(2) : "",
+        medMuni !== null ? medMuni.toFixed(2) : "",
+        invPct !== null ? invPct.toFixed(2) : "",
+        canonTr !== null ? canonTr.toFixed(2) : "",
+      ]);
+    }
+
+    // Gráficos 1A (GR) y 1B (Agregado municipal): Cusco, Ica + 10 comparadores + Nacional
+    renderResumenBar("chart-res-gr", "res-chart-gr-title", anio, "R", "Gobiernos Regionales");
+    renderResumenBar("chart-res-muni", "res-chart-muni-title", anio, "M_DEP", "Agregado municipal departamental");
+    renderResumenCanonBreakdown(anio);
+
+    // Guardar exportación CSV de Resumen
+    const btnCsv = document.getElementById("btn-csv-resumen");
+    btnCsv.onclick = () => {
+      downloadCsv(
+        `resumen_cusco_ica_${anio}.csv`,
+        [
+          "anio",
+          "gobierno",
+          "nivel",
+          "escala_monetaria",
+          "pim_soles",
+          "devengado_soles",
+          "avance_pct",
+          "mediana_municipal_pct",
+          "inversion_pct",
+          "canon_regalias_focam_acreditado_soles",
+        ],
+        csvRows
+      );
+    };
+  }
+
+  function renderResumenBar(domId, titleId, anio, nivel, nivelLabel) {
+    const titleEl = document.getElementById(titleId);
+    titleEl.textContent =
+      `Avance de ejecución presupuestal (% del PIM) — ${nivelLabel}, ${anio}`;
+
+    const compSet = new Set(["08", "11", ...getComparatorDepCodes()]);
+    const rows = state.resumenNacional.gobiernos_agregados
+      .filter(
+        (r) =>
+          Number(r.anio) === anio &&
+          r.nivel === nivel &&
+          !r.es_regimen_especial &&
+          compSet.has(String(r.dep_code).padStart(2, "0"))
+      )
+      .sort((a, b) => (Number(a.avance_pct) || -1) - (Number(b.avance_pct) || -1));
+
+    const promNac = getPromNacional(anio, nivel === "R" ? "R" : "M");
+    const avgNac = promNac && isNum(promNac.avance_ponderado_pct) ? Number(promNac.avance_ponderado_pct) : null;
+    const medNac = promNac && isNum(promNac.avance_mediana_pct) ? Number(promNac.avance_mediana_pct) : null;
+
+    // Actualizar subtítulo con cifras exactas de referencia nacional para evitar solapes sobre barras
+    const unitEl = titleEl.nextElementSibling;
+    if (unitEl) {
+      const refParts = [];
+      if (avgNac !== null) refParts.push(`Promedio nacional (línea discontinua): ${fmtPct(avgNac, 1)}`);
+      if (medNac !== null) refParts.push(`Mediana nacional (línea punteada): ${fmtPct(medNac, 1)}`);
+      unitEl.textContent = `Unidad: % del PIM. Rojo: Cusco e Ica; gris: 10 comparadores. ${refParts.join(" · ")}.`;
+    }
+
+    const labels = rows.map((r) => depLabel(r.dep_code, r.departamento));
+    const data = rows.map((r) => {
+      const code = String(r.dep_code).padStart(2, "0");
+      const color = code === "08" ? COLORS.red : code === "11" ? COLORS.redDark : COLORS.grayBar;
+      return {
+        value: isNum(r.avance_pct) ? Number(r.avance_pct) : null,
+        itemStyle: { color, borderRadius: [0, 3, 3, 0] },
+        raw: r,
+      };
+    });
+
+    const markLines = [];
+    if (avgNac !== null) {
+      markLines.push({
+        xAxis: avgNac,
+        name: "Promedio nacional",
+        lineStyle: { color: COLORS.ink, type: "dashed", width: 1.8 },
+        label: {
+          show: true,
+          position: "end",
+          distance: 4,
+          formatter: `Prom. nac. ${fmtNum(avgNac, 1)} %`,
+          color: COLORS.ink,
+          fontSize: 10.5,
+          fontWeight: 600,
+        },
+      });
+    }
+    if (medNac !== null) {
+      markLines.push({
+        xAxis: medNac,
+        name: "Mediana nacional",
+        lineStyle: { color: COLORS.muted, type: "dotted", width: 1.6 },
+        label: { show: false },
+      });
+    }
+
+    const chart = getChart(domId);
+    chart.setOption(
+      {
+        animationDuration: 350,
+        grid: { left: 10, right: 54, top: 28, bottom: 26, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const p = params[0];
+            if (!p || !p.data || !p.data.raw) return "";
+            const r = p.data.raw;
+            return [
+              `<strong>${escapeHtml(depLabel(r.dep_code, r.departamento))} (${anio})</strong>`,
+              `Avance: <strong>${fmtPct(r.avance_pct, 2)}</strong>`,
+              `PIM: ${fmtSolesExact(r.pim)} (${fmtSolesM(r.pim, 1)})`,
+              `Devengado: ${fmtSolesExact(r.devengado)} (${fmtSolesM(r.devengado, 1)})`,
+              `Inversión (Gen. 2.6): ${fmtPct(r.participacion_inversion_pct, 1)}`,
+              `Canon, regalías y FOCAM: ${fmtSolesM(r.canon_regalias_focam_acreditado, 1)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          min: 0,
+          max: 100,
+          splitNumber: window.innerWidth < 520 ? 4 : 5,
+          axisLabel: { formatter: (v) => `${v} %`, color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: labels,
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+          axisLabel: {
+            color: COLORS.ink,
+            fontSize: 11.5,
+            formatter: (name) => (name === "Cusco" || name === "Ica" ? `{focal|${name}}` : name),
+            rich: { focal: { fontWeight: 700, color: COLORS.redDark } },
+          },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 20,
+            data,
+            label: {
+              show: true,
+              position: "right",
+              fontSize: 11,
+              color: COLORS.ink,
+              formatter: (p) => (isNum(p.value) ? `${fmtNum(p.value, 1)} %` : "Sin dato"),
+            },
+            markLine: {
+              symbol: ["none", "none"],
+              silent: true,
+              data: markLines,
+            },
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  function renderResumenCanonBreakdown(anio) {
+    document.getElementById("res-chart-canon-title").textContent =
+      `Canon, regalías y FOCAM (transferencias acreditadas) por concepto — Cusco e Ica, ${anio}`;
+
+    const rows = (state.resumenNacional.transferencias_canon_focal_anual || []).filter(
+      (r) => Number(r.anio) === anio
+    );
+
+    const isMobile = window.innerWidth < 520;
+    const categories = [
+      { key: "08_R", label: "GR Cusco" },
+      { key: "08_M", label: isMobile ? "Muni. Cusco" : "Municipalidades de Cusco" },
+      { key: "11_R", label: "GR Ica" },
+      { key: "11_M", label: isMobile ? "Muni. Ica" : "Municipalidades de Ica" },
+    ];
+
+    // Agrupar por concepto_nombre exacto
+    const conceptTotals = new Map();
+    const matrix = new Map();
+    for (const r of rows) {
+      const catKey = `${String(r.dep_code).padStart(2, "0")}_${r.nivel}`;
+      const cname = r.concepto_nombre;
+      const val = Number(r.monto_acreditado) || 0;
+      if (val <= 0) continue;
+      conceptTotals.set(cname, (conceptTotals.get(cname) || 0) + val);
+      const mKey = `${cname}||${catKey}`;
+      matrix.set(mKey, (matrix.get(mKey) || 0) + val);
+    }
+
+    const concepts = [...conceptTotals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map((e) => e[0]);
+
+    const fallbackColors = ["#4B5563", "#6B7280", "#9CA3AF", "#B8C0CA", "#D1D5DB"];
+    const series = concepts.map((cname, idx) => ({
+      name: cname,
+      type: "bar",
+      stack: "total",
+      barMaxWidth: 32,
+      itemStyle: {
+        color: COLORS.conceptPalette[cname] || fallbackColors[idx % fallbackColors.length],
+      },
+      data: categories.map((cat) => {
+        const v = matrix.get(`${cname}||${cat.key}`) || 0;
+        return Number((v / 1e6).toFixed(4));
+      }),
+    }));
+
+    const chart = getChart("chart-res-canon");
+    chart.setOption(
+      {
+        animationDuration: 350,
+        legend: {
+          top: 0,
+          type: "scroll",
+          textStyle: { fontSize: 11.5, color: COLORS.ink },
+        },
+        grid: { left: 10, right: 20, top: 38, bottom: 42, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            if (!params || !params.length) return "";
+            const title = params[0].axisValue;
+            let total = 0;
+            const lines = [`<strong>${escapeHtml(title)} (${anio})</strong>`];
+            for (const p of params) {
+              const soles = (Number(p.value) || 0) * 1e6;
+              if (soles <= 0) continue;
+              total += soles;
+              lines.push(
+                `${p.marker}${escapeHtml(p.seriesName)}: <strong>${fmtSolesM(soles, 2)}</strong> (${fmtSolesExact(soles)})`
+              );
+            }
+            lines.push(`<strong>Total Canon, regalías y FOCAM: ${fmtSolesM(total, 2)}</strong>`);
+            return lines.join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          name: "S/ millones",
+          nameLocation: "middle",
+          nameGap: 25,
+          splitNumber: isMobile ? 4 : 6,
+          nameTextStyle: { color: COLORS.muted, fontSize: 11 },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: categories.map((c) => c.label),
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+          axisLabel: { color: COLORS.ink, fontSize: 12, fontWeight: 600 },
+        },
+        series,
+      },
+      true
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // PESTAÑA 2: ¿EN QUÉ SE GASTA?
+  // --------------------------------------------------------------------------
+  function populateGasProvincias(depCode) {
+    const provSel = document.getElementById("gas-provincia");
+    const munis = state.catalogo.gobiernos.filter(
+      (g) => String(g.dep_code).padStart(2, "0") === depCode && g.nivel === "M"
+    );
+    const provs = [...new Set(munis.map((m) => m.provincia))].sort((a, b) =>
+      a.localeCompare(b, "es")
+    );
+    provSel.innerHTML = "";
+    const optGr = document.createElement("option");
+    optGr.value = "__GR__";
+    optGr.textContent = `Gobierno Regional (${depLabel(depCode)})`;
+    provSel.appendChild(optGr);
+
+    const optAll = document.createElement("option");
+    optAll.value = "__ALL__";
+    optAll.textContent = `Todas las municipalidades (${munis.length})`;
+    provSel.appendChild(optAll);
+
+    for (const p of provs) {
+      const opt = document.createElement("option");
+      opt.value = p;
+      opt.textContent = `Provincia: ${titleCaseEs(p)}`;
+      provSel.appendChild(opt);
+    }
+    populateGasGobiernos(depCode, provSel.value);
+  }
+
+  function populateGasGobiernos(depCode, provFilter, preferredGobId) {
+    const gobSel = document.getElementById("gas-gobierno");
+    gobSel.innerHTML = "";
+    let list = [];
+    if (provFilter === "__GR__") {
+      list = state.catalogo.gobiernos.filter(
+        (g) => String(g.dep_code).padStart(2, "0") === depCode && g.nivel === "R"
+      );
+    } else if (provFilter === "__ALL__") {
+      list = state.catalogo.gobiernos
+        .filter((g) => String(g.dep_code).padStart(2, "0") === depCode && g.nivel === "M")
+        .sort((a, b) => a.nombre_normalizado.localeCompare(b.nombre_normalizado, "es"));
+    } else {
+      list = state.catalogo.gobiernos
+        .filter(
+          (g) =>
+            String(g.dep_code).padStart(2, "0") === depCode &&
+            g.nivel === "M" &&
+            g.provincia === provFilter
+        )
+        .sort((a, b) => {
+          if (a.tipo_gobierno !== b.tipo_gobierno) return a.tipo_gobierno === "MP" ? -1 : 1;
+          return a.distrito.localeCompare(b.distrito, "es");
+        });
+    }
+
+    for (const g of list) {
+      const opt = document.createElement("option");
+      opt.value = g.gob_id;
+      opt.textContent =
+        g.nivel === "R"
+          ? g.nombre_normalizado
+          : `${g.nombre_normalizado} (${titleCaseEs(g.provincia)})`;
+      if (preferredGobId && g.gob_id === preferredGobId) opt.selected = true;
+      gobSel.appendChild(opt);
+    }
+  }
+
+  async function renderGasto() {
+    const depCode = document.getElementById("gas-region").value;
+    const gobId = document.getElementById("gas-gobierno").value;
+    const anio = Number(document.getElementById("gas-anio").value);
+    const metaGob = state.catalogoById.get(gobId);
+
+    const [regRes, cortes] = await Promise.all([
+      loadRegionResumen(depCode),
+      loadCortes(depCode, anio),
+    ]);
+
+    const row = regRes.resumen.find(
+      (r) => r.gob_id === gobId && Number(r.anio) === anio
+    );
+
+    const notice = document.getElementById("gas-notice");
+    if (!row) {
+      const primer = metaGob ? metaGob.primer_anio : null;
+      notice.textContent = primer && anio < Number(primer)
+        ? `${metaGob.nombre_normalizado}: sin registro SIAF en ${anio} (distrito creado después de 2012; primer registro en ${primer}).`
+        : `Sin datos registrados en SIAF para este gobierno en ${anio}.`;
+      notice.classList.remove("hidden");
+    } else if (Number(row.pim) === 0) {
+      notice.textContent = `${metaGob ? metaGob.nombre_normalizado : gobId}: PIM igual a S/ 0,00 en ${anio}; el avance porcentual se presenta como Sin dato.`;
+      notice.classList.remove("hidden");
+    } else if (metaGob && metaGob.nivel === "M" && anio <= 2017) {
+      notice.textContent =
+        "Nota: la serie oficial de población distrital del INEI inicia en 2018; para 2012–2017 el gasto per cápita distrital figura como Sin dato.";
+      notice.classList.remove("hidden");
+    } else {
+      notice.classList.add("hidden");
+    }
+
+    // Banda resumen del gobierno
+    const strip = document.getElementById("gas-summary");
+    const stripItems = [
+      { label: "PIM", value: row ? fmtSolesM(row.pim, 2) : "Sin dato", sub: row ? fmtSolesExact(row.pim) : "" },
+      { label: "Devengado", value: row ? fmtSolesM(row.devengado, 2) : "Sin dato", sub: row ? fmtSolesExact(row.devengado) : "" },
+      { label: "Avance (% del PIM)", value: row ? fmtPct(row.avance_pct, 1) : "Sin dato", sub: metaGob ? `${metaGob.tipo_gobierno} · Cód. ${metaGob.codigo_mef}` : "", hi: true },
+      { label: "Gasto per cápita", value: row ? fmtPerCapita(row.gasto_per_capita) : "Sin dato", sub: row && isNum(row.poblacion) ? `Pob. INEI: ${fmtNum(row.poblacion, 0)}` : "Sin dato INEI" },
+      { label: "Inversión (Gen. 2.6)", value: row ? fmtPct(row.participacion_inversion_pct, 1) : "Sin dato", sub: row ? fmtSolesM(row.inversion_devengado, 1) : "" },
+      { label: "Canon, regalías y FOCAM", value: row ? fmtSolesM(row.canon_regalias_focam_acreditado, 2) : "Sin dato", sub: row ? `Rubro 18 en gasto: ${fmtPct(row.peso_rubro18_pct, 1)}` : "", hi: true },
+    ];
+    strip.innerHTML = stripItems
+      .map(
+        (it) => `
+      <div class="strip-item${it.hi ? " highlight" : ""}">
+        <span class="strip-label">${escapeHtml(it.label)}</span>
+        <span class="strip-value">${escapeHtml(it.value)}</span>
+        <span class="strip-sub">${escapeHtml(it.sub)}</span>
+      </div>`
+      )
+      .join("");
+
+    const gobName = metaGob ? metaGob.nombre_normalizado : gobId;
+
+    // 1. Función
+    const funcs = (cortes.funcion || [])
+      .filter((f) => f.gob_id === gobId)
+      .sort((a, b) => (Number(b.dev) || 0) - (Number(a.dev) || 0));
+    renderGastoFuncion(funcs, gobName, anio);
+
+    // 2. Genérica
+    const gens = (cortes.generica || [])
+      .filter((g) => g.gob_id === gobId)
+      .sort((a, b) => (Number(b.dev) || 0) - (Number(a.dev) || 0));
+    renderGastoGenerica(gens, gobName, anio);
+
+    // 3. Fuente / Rubro
+    const rubros = (cortes.fuente_rubro || [])
+      .filter((r) => r.gob_id === gobId)
+      .sort((a, b) => (Number(b.dev) || 0) - (Number(a.dev) || 0));
+    renderGastoRubro(rubros, gobName, anio);
+
+    // 4. Transferencias Canon, regalías y FOCAM por concepto
+    const transfs = (cortes.transferencias || []).filter((t) => t.gob_id === gobId);
+    renderGastoCanonTransf(transfs, gobName, anio);
+
+    // CSV export
+    document.getElementById("btn-csv-gasto").onclick = () => {
+      const exportRows = [];
+      for (const f of funcs) {
+        exportRows.push([anio, gobId, gobName, "Función", f.c, f.n, f.pim, f.dev, ""]);
+      }
+      for (const g of gens) {
+        exportRows.push([anio, gobId, gobName, "Genérica", g.c, g.n, g.pim, g.dev, ""]);
+      }
+      for (const r of rubros) {
+        exportRows.push([
+          anio,
+          gobId,
+          gobName,
+          "Fuente/Rubro",
+          r.rc,
+          r.r18 ? RUBRO18_OFICIAL : `${r.rc} - ${r.rn}`,
+          r.pim,
+          r.dev,
+          "",
+        ]);
+      }
+      for (const t of transfs) {
+        if (t.crf) {
+          exportRows.push([anio, gobId, gobName, "Transferencia Canon/Regalías/FOCAM", t.rc, t.cn, "", "", t.ma]);
+        }
+      }
+      downloadCsv(
+        `gasto_${gobId}_${anio}.csv`,
+        ["anio", "gob_id", "gobierno", "corte", "codigo", "concepto", "pim_soles", "devengado_soles", "transferencia_acreditada_soles"],
+        exportRows
+      );
+    };
+  }
+
+  function renderEmptyChart(domId, message) {
+    const ch = getChart(domId);
+    ch.setOption(
+      {
+        title: {
+          text: message,
+          left: "center",
+          top: "middle",
+          textStyle: { color: COLORS.muted, fontSize: 13, fontWeight: 500 },
+        },
+        xAxis: { show: false },
+        yAxis: { show: false },
+        series: [],
+      },
+      true
+    );
+  }
+
+  function renderGastoFuncion(funcs, gobName, anio) {
+    document.getElementById("gas-chart-func-title").textContent =
+      `Gasto por función (PIM y devengado) — ${gobName}, ${anio}`;
+    if (!funcs.length) {
+      renderEmptyChart("chart-gas-func", `Sin datos por función en ${anio}`);
+      return;
+    }
+    let top = funcs.slice(0, 9);
+    if (funcs.length > 9) {
+      const rest = funcs.slice(9);
+      top.push({
+        c: "OTR",
+        n: `OTRAS FUNCIONES (${rest.length})`,
+        pim: rest.reduce((s, r) => s + (Number(r.pim) || 0), 0),
+        dev: rest.reduce((s, r) => s + (Number(r.dev) || 0), 0),
+      });
+    }
+    top = top.reverse();
+    const chart = getChart("chart-gas-func");
+    chart.setOption(
+      {
+        animationDuration: 300,
+        legend: { top: 0, textStyle: { fontSize: 11.5, color: COLORS.ink } },
+        grid: { left: 10, right: 20, top: 32, bottom: 42, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const idx = params[0].dataIndex;
+            const f = top[idx];
+            const av = f.pim > 0 ? (f.dev / f.pim) * 100 : null;
+            return [
+              `<strong>${escapeHtml(titleCaseEs(f.n))}</strong>`,
+              `PIM: ${fmtSolesExact(f.pim)} (${fmtSolesM(f.pim, 2)})`,
+              `Devengado: ${fmtSolesExact(f.dev)} (${fmtSolesM(f.dev, 2)})`,
+              `Avance: ${fmtPct(av, 1)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          name: "S/ millones",
+          nameLocation: "middle",
+          nameGap: 25,
+          splitNumber: window.innerWidth < 520 ? 4 : 5,
+          nameTextStyle: { fontSize: 10.5, color: COLORS.muted },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), fontSize: 11, color: COLORS.muted },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: top.map((f) => {
+            const t = titleCaseEs(f.n);
+            return t.length > 24 ? t.slice(0, 22) + "…" : t;
+          }),
+          axisLabel: { fontSize: 11, color: COLORS.ink },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        series: [
+          {
+            name: "PIM",
+            type: "bar",
+            barGap: "-60%",
+            barMaxWidth: 16,
+            itemStyle: { color: COLORS.grayLight, borderRadius: [0, 3, 3, 0] },
+            data: top.map((f) => Number(((Number(f.pim) || 0) / 1e6).toFixed(4))),
+          },
+          {
+            name: "Devengado",
+            type: "bar",
+            barMaxWidth: 12,
+            itemStyle: { color: COLORS.red, borderRadius: [0, 3, 3, 0] },
+            data: top.map((f) => Number(((Number(f.dev) || 0) / 1e6).toFixed(4))),
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  function renderGastoGenerica(gens, gobName, anio) {
+    document.getElementById("gas-chart-gen-title").textContent =
+      `Gasto por genérica (inversión frente a corriente) — ${gobName}, ${anio}`;
+    if (!gens.length) {
+      renderEmptyChart("chart-gas-gen", `Sin datos por genérica en ${anio}`);
+      return;
+    }
+    const totalDev = gens.reduce((s, g) => s + (Number(g.dev) || 0), 0);
+    const items = [...gens].reverse();
+    const chart = getChart("chart-gas-gen");
+    chart.setOption(
+      {
+        animationDuration: 300,
+        grid: { left: 10, right: 56, top: 18, bottom: 42, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const g = items[params[0].dataIndex];
+            const share = totalDev > 0 ? (g.dev / totalDev) * 100 : null;
+            const codeLbl = String(g.c).startsWith("2.") ? g.c : `2.${g.c}`;
+            return [
+              `<strong>${escapeHtml(codeLbl)} – ${escapeHtml(titleCaseEs(g.n))}</strong>`,
+              `Devengado: ${fmtSolesExact(g.dev)} (${fmtSolesM(g.dev, 2)})`,
+              `PIM: ${fmtSolesExact(g.pim)}`,
+              `Participación del devengado: ${fmtPct(share, 1)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          name: "S/ millones",
+          nameLocation: "middle",
+          nameGap: 25,
+          splitNumber: window.innerWidth < 520 ? 4 : 5,
+          nameTextStyle: { fontSize: 10.5, color: COLORS.muted },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), fontSize: 11, color: COLORS.muted },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: items.map((g) => {
+            const codeLbl = String(g.c).startsWith("2.") ? g.c : `2.${g.c}`;
+            const lbl = `${codeLbl} ${titleCaseEs(g.n)}`;
+            return lbl.length > 26 ? lbl.slice(0, 24) + "…" : lbl;
+          }),
+          axisLabel: { fontSize: 11, color: COLORS.ink },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 20,
+            data: items.map((g) => {
+              const isInv = String(g.c) === "2.6" || String(g.c) === "6";
+              return {
+                value: Number(((Number(g.dev) || 0) / 1e6).toFixed(4)),
+                itemStyle: {
+                  color: isInv ? COLORS.red : COLORS.grayBar,
+                  borderRadius: [0, 3, 3, 0],
+                },
+              };
+            }),
+            label: {
+              show: true,
+              position: "right",
+              fontSize: 10.5,
+              color: COLORS.ink,
+              formatter: (p) => {
+                const g = items[p.dataIndex];
+                const share = totalDev > 0 ? (g.dev / totalDev) * 100 : 0;
+                return `${fmtNum(share, 1)} %`;
+              },
+            },
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  function renderGastoRubro(rubros, gobName, anio) {
+    document.getElementById("gas-chart-rubro-title").textContent =
+      `Gasto por rubro de financiamiento — ${gobName}, ${anio}`;
+    if (!rubros.length) {
+      renderEmptyChart("chart-gas-rubro", `Sin datos por rubro en ${anio}`);
+      return;
+    }
+    const totalDev = rubros.reduce((s, r) => s + (Number(r.dev) || 0), 0);
+    const items = rubros.slice(0, 8).reverse();
+    const chart = getChart("chart-gas-rubro");
+    chart.setOption(
+      {
+        animationDuration: 300,
+        grid: { left: 10, right: 56, top: 18, bottom: 42, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const r = items[params[0].dataIndex];
+            const share = totalDev > 0 ? (r.dev / totalDev) * 100 : null;
+            const fullName = r.r18 ? RUBRO18_OFICIAL : `Rubro ${r.rc}: ${titleCaseEs(r.rn)}`;
+            return [
+              `<strong>${escapeHtml(fullName)}</strong>`,
+              `Fuente: ${escapeHtml(titleCaseEs(r.fn))}`,
+              `Devengado: ${fmtSolesExact(r.dev)} (${fmtSolesM(r.dev, 2)})`,
+              `PIM: ${fmtSolesExact(r.pim)}`,
+              `Participación: ${fmtPct(share, 1)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          name: "S/ millones",
+          nameLocation: "middle",
+          nameGap: 25,
+          splitNumber: window.innerWidth < 520 ? 4 : 5,
+          nameTextStyle: { fontSize: 10.5, color: COLORS.muted },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), fontSize: 11, color: COLORS.muted },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: items.map((r) => {
+            if (r.r18) return "Rubro 18 (Canon, reg.…)";
+            const lbl = `Rubro ${r.rc}: ${titleCaseEs(r.rn)}`;
+            return lbl.length > 26 ? lbl.slice(0, 24) + "…" : lbl;
+          }),
+          axisLabel: { fontSize: 11, color: COLORS.ink },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 20,
+            data: items.map((r) => ({
+              value: Number(((Number(r.dev) || 0) / 1e6).toFixed(4)),
+              itemStyle: {
+                color: r.r18 ? COLORS.red : COLORS.grayBar,
+                borderRadius: [0, 3, 3, 0],
+              },
+            })),
+            label: {
+              show: true,
+              position: "right",
+              fontSize: 10.5,
+              color: COLORS.ink,
+              formatter: (p) => {
+                const r = items[p.dataIndex];
+                const share = totalDev > 0 ? (r.dev / totalDev) * 100 : 0;
+                return `${fmtNum(share, 1)} %`;
+              },
+            },
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  function renderGastoCanonTransf(transfs, gobName, anio) {
+    document.getElementById("gas-chart-canon-title").textContent =
+      `Canon, regalías y FOCAM (transferencias acreditadas) — ${gobName}, ${anio}`;
+
+    const canonOnly = transfs
+      .filter((t) => t.crf && Number(t.ma) > 0)
+      .sort((a, b) => (Number(b.ma) || 0) - (Number(a.ma) || 0));
+    const otrosSum = transfs
+      .filter((t) => !t.crf)
+      .reduce((s, t) => s + (Number(t.ma) || 0), 0);
+
+    const noteEl = document.getElementById("gas-canon-note");
+    const totCanon = canonOnly.reduce((s, t) => s + (Number(t.ma) || 0), 0);
+    noteEl.textContent =
+      otrosSum > 0
+        ? `Unidad: S/ millones (soles corrientes). Total canon, regalías y FOCAM: ${fmtSolesM(totCanon, 2)}. Excluidos del indicador (otros Rubro 18: participaciones, fondos, Plan de Incentivos, renta de aduanas): ${fmtSolesM(otrosSum, 2)}.`
+        : `Unidad: S/ millones (soles corrientes). Total canon, regalías y FOCAM: ${fmtSolesM(totCanon, 2)}.`;
+
+    if (!canonOnly.length) {
+      renderEmptyChart(
+        "chart-gas-canon",
+        `Sin transferencias acreditadas de canon, regalías o FOCAM en ${anio}`
+      );
+      return;
+    }
+
+    const items = [...canonOnly].reverse();
+    const chart = getChart("chart-gas-canon");
+    chart.setOption(
+      {
+        animationDuration: 300,
+        grid: { left: 10, right: 72, top: 18, bottom: 42, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const t = items[params[0].dataIndex];
+            const share = totCanon > 0 ? (t.ma / totCanon) * 100 : null;
+            return [
+              `<strong>${escapeHtml(t.cn)}</strong> (Cód. ${escapeHtml(t.rc)})`,
+              `Monto acreditado: <strong>${fmtSolesExact(t.ma)}</strong> (${fmtSolesM(t.ma, 2)})`,
+              `Participación del indicador: ${fmtPct(share, 1)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          name: "S/ millones",
+          nameLocation: "middle",
+          nameGap: 25,
+          splitNumber: window.innerWidth < 520 ? 4 : 5,
+          nameTextStyle: { fontSize: 10.5, color: COLORS.muted },
+          axisLabel: { formatter: (v) => fmtNum(v, 1), fontSize: 11, color: COLORS.muted },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: items.map((t) => (t.cn.length > 28 ? t.cn.slice(0, 26) + "…" : t.cn)),
+          axisLabel: { fontSize: 11, color: COLORS.ink },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 22,
+            data: items.map((t) => ({
+              value: Number(((Number(t.ma) || 0) / 1e6).toFixed(4)),
+              itemStyle: {
+                color: COLORS.conceptPalette[t.cn] || COLORS.conceptPalette[t.cg] || COLORS.red,
+                borderRadius: [0, 3, 3, 0],
+              },
+            })),
+            label: {
+              show: true,
+              position: "right",
+              fontSize: 10.5,
+              color: COLORS.ink,
+              formatter: (p) => fmtSolesM(items[p.dataIndex].ma, 2),
+            },
+          },
+        ],
+      },
+      true
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // PESTAÑA 3: TERRITORIO (Mapa GeoJSON + Tabla ordenable/buscable + CSV)
+  // --------------------------------------------------------------------------
+  const TER_INDICATORS = {
+    avance_pct: {
+      label: "Avance de ejecución (% del PIM)",
+      unit: "%",
+      mode: "fixed_avance",
+      fmt: (v) => fmtPct(v, 1),
+      fmtExact: (v) => fmtPct(v, 2),
+    },
+    gasto_per_capita: {
+      label: "Gasto per cápita (S/ por habitante)",
+      unit: "S/ por habitante",
+      mode: "quantiles",
+      fmt: (v) => fmtPerCapita(v),
+      fmtExact: (v) => (isNum(v) ? `S/ ${fmtNum(v, 2)} / hab.` : "Sin dato"),
+    },
+    participacion_inversion_pct: {
+      label: "Participación de inversión – Genérica 2.6 (%)",
+      unit: "%",
+      mode: "fixed_20",
+      fmt: (v) => fmtPct(v, 1),
+      fmtExact: (v) => fmtPct(v, 2),
+    },
+    peso_rubro18_pct: {
+      label: "Peso del Rubro 18 en el devengado (%)",
+      unit: "%",
+      mode: "fixed_20",
+      fmt: (v) => fmtPct(v, 1),
+      fmtExact: (v) => fmtPct(v, 2),
+    },
+    canon_regalias_focam_acreditado: {
+      label: "Canon, regalías y FOCAM – transferencias (S/ millones)",
+      unit: "S/ millones",
+      mode: "quantiles_millions",
+      fmt: (v) => fmtSolesM(v, 2),
+      fmtExact: (v) => fmtSolesExact(v),
+    },
+  };
+
+  function buildMapPieces(indicatorKey, numericValues) {
+    const spec = TER_INDICATORS[indicatorKey];
+    const pal = COLORS.mapScale;
+    if (spec.mode === "fixed_avance") {
+      return {
+        desc: "Cortes fijos documentados (%): <50, 50–65, 65–75, 75–85 y >85.",
+        pieces: [
+          { lt: 50, label: "< 50 %", color: pal[0] },
+          { gte: 50, lt: 65, label: "50 – 65 %", color: pal[1] },
+          { gte: 65, lt: 75, label: "65 – 75 %", color: pal[2] },
+          { gte: 75, lt: 85, label: "75 – 85 %", color: pal[3] },
+          { gte: 85, label: "≥ 85 %", color: pal[4] },
+        ],
+      };
+    }
+    if (spec.mode === "fixed_20") {
+      return {
+        desc: "Cortes fijos documentados en tramos de 20 puntos porcentuales.",
+        pieces: [
+          { lt: 20, label: "< 20 %", color: pal[0] },
+          { gte: 20, lt: 40, label: "20 – 40 %", color: pal[1] },
+          { gte: 40, lt: 60, label: "40 – 60 %", color: pal[2] },
+          { gte: 60, lt: 80, label: "60 – 80 %", color: pal[3] },
+          { gte: 80, label: "≥ 80 %", color: pal[4] },
+        ],
+      };
+    }
+
+    // Quintiles sobre valores válidos
+    const vals = numericValues
+      .filter((v) => isNum(v))
+      .map((v) => (spec.mode === "quantiles_millions" ? Number(v) / 1e6 : Number(v)))
+      .sort((a, b) => a - b);
+
+    if (vals.length < 5) {
+      return {
+        desc: "Sin suficientes datos válidos para clasificar por quintiles en este año.",
+        pieces: [{ gte: 0, label: "Con dato", color: pal[2] }],
+      };
+    }
+    const q = (p) => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))];
+    const rawBreaks = [q(0.2), q(0.4), q(0.6), q(0.8)];
+    const dec = spec.mode === "quantiles_millions" ? 1 : 0;
+    const suffix = spec.mode === "quantiles_millions" ? " M" : "";
+    const prefix = "S/ ";
+
+    // Evitar cortes duplicados si hay muchos ceros
+    const uniqueBreaks = [];
+    for (const b of rawBreaks) {
+      const r = Number(b.toFixed(dec === 0 ? 0 : 2));
+      if (!uniqueBreaks.length || r > uniqueBreaks[uniqueBreaks.length - 1]) {
+        uniqueBreaks.push(r);
+      }
+    }
+    const pieces = [];
+    let prev = null;
+    for (let i = 0; i < uniqueBreaks.length; i++) {
+      const curr = uniqueBreaks[i];
+      if (prev === null) {
+        pieces.push({
+          lt: curr,
+          label: `< ${prefix}${fmtNum(curr, dec)}${suffix}`,
+          color: pal[0],
+        });
+      } else {
+        pieces.push({
+          gte: prev,
+          lt: curr,
+          label: `${prefix}${fmtNum(prev, dec)} – ${fmtNum(curr, dec)}${suffix}`,
+          color: pal[Math.min(i, pal.length - 2)],
+        });
+      }
+      prev = curr;
+    }
+    if (prev !== null) {
+      pieces.push({
+        gte: prev,
+        label: `≥ ${prefix}${fmtNum(prev, dec)}${suffix}`,
+        color: pal[pal.length - 1],
+      });
+    }
+    return {
+      desc: `Clasificación por quintiles (${pieces.length} tramos) sobre distritos con dato válido.`,
+      pieces,
+    };
+  }
+
+  async function renderTerritorio() {
+    const depCode = document.getElementById("ter-region").value;
+    const anio = Number(document.getElementById("ter-anio").value);
+    const indKey = document.getElementById("ter-indicador").value;
+    const slug = REGION_SLUG[depCode];
+    const spec = TER_INDICATORS[indKey];
+
+    const [regRes, gj] = await Promise.all([
+      loadRegionResumen(depCode),
+      loadGeo(depCode),
+    ]);
+
+    const resByGob = new Map();
+    for (const r of regRes.resumen) {
+      if (Number(r.anio) === anio && r.nivel === "M") {
+        resByGob.set(r.gob_id, r);
+      }
+    }
+
+    const munisCat = state.catalogo.gobiernos.filter(
+      (g) => String(g.dep_code).padStart(2, "0") === depCode && g.nivel === "M"
+    );
+
+    // Poblar filtro de provincia si cambió región
+    const provFilter = document.getElementById("ter-prov-filter");
+    if (provFilter.dataset.dep !== depCode) {
+      provFilter.dataset.dep = depCode;
+      const provs = [...new Set(munisCat.map((m) => m.provincia))].sort((a, b) =>
+        a.localeCompare(b, "es")
+      );
+      provFilter.innerHTML = `<option value="">Todas (${provs.length})</option>`;
+      for (const p of provs) {
+        const opt = document.createElement("option");
+        opt.value = p;
+        opt.textContent = titleCaseEs(p);
+        provFilter.appendChild(opt);
+      }
+    }
+
+    // Combinar catálogo (116 / 43 distritos) con resumen del año seleccionado
+    const combined = munisCat.map((cat) => {
+      const r = resByGob.get(cat.gob_id) || null;
+      return {
+        gob_id: cat.gob_id,
+        ubigeo: String(cat.ubigeo_inei).padStart(6, "0"),
+        distrito: cat.distrito,
+        nombre_normalizado: cat.nombre_normalizado,
+        tipo_gobierno: cat.tipo_gobierno,
+        provincia: cat.provincia,
+        primer_anio: Number(cat.primer_anio),
+        nota: cat.nota || "",
+        existsInYear: Boolean(r),
+        pim: r && isNum(r.pim) ? Number(r.pim) : null,
+        devengado: r && isNum(r.devengado) ? Number(r.devengado) : null,
+        avance_pct: r && isNum(r.avance_pct) ? Number(r.avance_pct) : null,
+        gasto_per_capita: r && isNum(r.gasto_per_capita) ? Number(r.gasto_per_capita) : null,
+        participacion_inversion_pct:
+          r && isNum(r.participacion_inversion_pct)
+            ? Number(r.participacion_inversion_pct)
+            : null,
+        peso_rubro18_pct:
+          r && isNum(r.peso_rubro18_pct) ? Number(r.peso_rubro18_pct) : null,
+        canon_regalias_focam_acreditado:
+          r && isNum(r.canon_regalias_focam_acreditado)
+            ? Number(r.canon_regalias_focam_acreditado)
+            : null,
+        poblacion: r && isNum(r.poblacion) ? Number(r.poblacion) : null,
+      };
+    });
+    state.territoryRows = combined;
+
+    // Aviso de casos borde (sin dato per cápita 2012-2017 o distritos no creados aún)
+    const missingCount = combined.filter((r) => !isNum(r[indKey])).length;
+    const notice = document.getElementById("ter-notice");
+    if (indKey === "gasto_per_capita" && anio <= 2017) {
+      notice.textContent = `Sin dato de población distrital INEI en ${anio} (la serie oficial distrital cubre 2018–2026). Todos los distritos aparecen en gris rayado («Sin dato») sin interpolación.`;
+      notice.classList.remove("hidden");
+    } else if (missingCount > 0) {
+      notice.textContent = `${missingCount} de ${combined.length} distritos presentan «Sin dato» en ${anio} (distritos creados después de ${anio} o con PIM igual a cero).`;
+      notice.classList.remove("hidden");
+    } else {
+      notice.classList.add("hidden");
+    }
+
+    // Construir cortes y serie del mapa
+    const numericValues = combined.map((r) => r[indKey]).filter((v) => isNum(v));
+    const { desc, pieces } = buildMapPieces(indKey, numericValues);
+
+    document.getElementById("ter-map-title").textContent =
+      `${spec.label} — Distritos de ${depLabel(depCode)}, ${anio}`;
+    document.getElementById("ter-map-subtitle").textContent =
+      `Unidad: ${spec.unit}. ${desc}` +
+      (indKey === "peso_rubro18_pct" ? ` ${RUBRO18_OFICIAL}.` : "");
+
+    const byUbigeo = new Map(combined.map((r) => [r.ubigeo, r]));
+    const mapData = (gj.features || []).map((f) => {
+      const ub = String(f.properties.ubigeo).padStart(6, "0");
+      const rec = byUbigeo.get(ub);
+      const rawVal = rec ? rec[indKey] : null;
+      const plotVal = isNum(rawVal)
+        ? spec.mode === "quantiles_millions"
+          ? Number((Number(rawVal) / 1e6).toFixed(4))
+          : Number(rawVal)
+        : null;
+
+      if (plotVal === null) {
+        return {
+          name: ub,
+          value: NaN,
+          rec,
+          itemStyle: {
+            areaColor: COLORS.noDataBg,
+            decal: {
+              symbol: "rect",
+              dashArrayX: [1, 0],
+              dashArrayY: [2, 4],
+              rotation: Math.PI / 4,
+              color: COLORS.noDataHatch,
+            },
+          },
+        };
+      }
+      return { name: ub, value: plotVal, rec };
+    });
+
+    const chart = getChart("chart-ter-map");
+    chart.off("click");
+    chart.setOption(
+      {
+        animationDurationUpdate: 250,
+        tooltip: {
+          trigger: "item",
+          formatter: (p) => {
+            const rec = p.data && p.data.rec;
+            if (!rec) return `<strong>Ubigeo ${escapeHtml(p.name)}</strong><br/>Sin dato`;
+            const statusLine = !rec.existsInYear
+              ? `<span style="color:#B92622">Sin registro SIAF en ${anio} (primer año: ${rec.primer_anio})</span>`
+              : `<strong>${escapeHtml(spec.label)}:</strong> ${escapeHtml(spec.fmtExact(rec[indKey]))}`;
+            return [
+              `<strong>${escapeHtml(rec.nombre_normalizado)}</strong> (${escapeHtml(rec.tipo_gobierno)})`,
+              `Provincia: ${escapeHtml(titleCaseEs(rec.provincia))} · Ubigeo ${escapeHtml(rec.ubigeo)}`,
+              statusLine,
+              `PIM: ${fmtSolesM(rec.pim, 2)} | Devengado: ${fmtSolesM(rec.devengado, 2)}`,
+              `Avance: ${fmtPct(rec.avance_pct, 1)} | Per cápita: ${fmtPerCapita(rec.gasto_per_capita)}`,
+              `<span style="color:#5A626E;font-size:11px">Clic en el distrito para ver desagregación en pestaña 2</span>`,
+            ].join("<br/>");
+          },
+        },
+        visualMap: {
+          type: "piecewise",
+          left: 10,
+          bottom: 10,
+          orient: "vertical",
+          itemWidth: 14,
+          itemHeight: 11,
+          itemGap: 4,
+          backgroundColor: "rgba(255,255,255,0.92)",
+          borderColor: "#DFE3E8",
+          borderWidth: 1,
+          padding: [8, 10],
+          textStyle: { fontSize: 11, color: COLORS.ink },
+          pieces,
+        },
+        series: [
+          {
+            type: "map",
+            map: `mapa_${slug}`,
+            nameProperty: "ubigeo",
+            roam: true,
+            zoom: 1.08,
+            emphasis: {
+              label: { show: false },
+              itemStyle: { areaColor: COLORS.red, borderColor: COLORS.ink, borderWidth: 1.2 },
+            },
+            select: { disabled: true },
+            itemStyle: {
+              borderColor: "#FFFFFF",
+              borderWidth: 0.7,
+            },
+            data: mapData,
+          },
+        ],
+      },
+      true
+    );
+
+    chart.on("click", (params) => {
+      const rec = params.data && params.data.rec;
+      if (rec) {
+        openGovernmentInTab2(depCode, rec.provincia, rec.gob_id, anio);
+      }
+    });
+
+    renderTerritoryTable();
+
+    document.getElementById("btn-csv-territorio").onclick = () => {
+      const filtered = getFilteredTerritoryRows();
+      downloadCsv(
+        `territorio_${slug}_${anio}.csv`,
+        [
+          "anio",
+          "ubigeo",
+          "gob_id",
+          "municipalidad",
+          "tipo",
+          "provincia",
+          "pim_soles",
+          "devengado_soles",
+          "avance_pct",
+          "poblacion_inei",
+          "gasto_per_capita_soles",
+          "inversion_pct",
+          "peso_rubro18_pct",
+          "canon_regalias_focam_acreditado_soles",
+        ],
+        filtered.map((r) => [
+          anio,
+          r.ubigeo,
+          r.gob_id,
+          r.nombre_normalizado,
+          r.tipo_gobierno,
+          r.provincia,
+          r.pim !== null ? r.pim.toFixed(2) : "",
+          r.devengado !== null ? r.devengado.toFixed(2) : "",
+          r.avance_pct !== null ? r.avance_pct.toFixed(2) : "",
+          r.poblacion !== null ? r.poblacion : "",
+          r.gasto_per_capita !== null ? r.gasto_per_capita.toFixed(2) : "",
+          r.participacion_inversion_pct !== null ? r.participacion_inversion_pct.toFixed(2) : "",
+          r.peso_rubro18_pct !== null ? r.peso_rubro18_pct.toFixed(2) : "",
+          r.canon_regalias_focam_acreditado !== null ? r.canon_regalias_focam_acreditado.toFixed(2) : "",
+        ])
+      );
+    };
+  }
+
+  function getFilteredTerritoryRows() {
+    const q = (document.getElementById("ter-search").value || "").trim().toLowerCase();
+    const prov = document.getElementById("ter-prov-filter").value;
+    const { key, dir } = state.territorySort;
+
+    let rows = state.territoryRows.filter((r) => {
+      if (prov && r.provincia !== prov) return false;
+      if (q) {
+        const hay = `${r.nombre_normalizado} ${r.distrito} ${r.provincia} ${r.ubigeo}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    rows.sort((a, b) => {
+      const va = a[key];
+      const vb = b[key];
+      const nullA = va === null || va === undefined || va === "";
+      const nullB = vb === null || vb === undefined || vb === "";
+      if (nullA && nullB) return 0;
+      if (nullA) return 1;
+      if (nullB) return -1;
+      let cmp = 0;
+      if (typeof va === "number" && typeof vb === "number") {
+        cmp = va - vb;
+      } else {
+        cmp = String(va).localeCompare(String(vb), "es");
+      }
+      return dir === "asc" ? cmp : -cmp;
+    });
+    return rows;
+  }
+
+  function renderTerritoryTable() {
+    const depCode = document.getElementById("ter-region").value;
+    const anio = Number(document.getElementById("ter-anio").value);
+    const rows = getFilteredTerritoryRows();
+
+    document.getElementById("ter-table-count").textContent =
+      `Mostrando ${rows.length} de ${state.territoryRows.length} municipalidades`;
+
+    // Actualizar indicadores visuales de orden
+    for (const th of document.querySelectorAll("#ter-table thead th")) {
+      th.classList.remove("sort-asc", "sort-desc");
+      if (th.dataset.sort === state.territorySort.key) {
+        th.classList.add(state.territorySort.dir === "asc" ? "sort-asc" : "sort-desc");
+      }
+    }
+
+    const fmtCell = (val, fn) =>
+      isNum(val) ? escapeHtml(fn(val)) : `<span class="sin-dato">Sin dato</span>`;
+
+    const tbody = document.getElementById("ter-tbody");
+    tbody.innerHTML = rows
+      .map(
+        (r) => `
+      <tr class="clickable" data-gob="${escapeHtml(r.gob_id)}" data-prov="${escapeHtml(r.provincia)}">
+        <td>${escapeHtml(r.nombre_normalizado)}</td>
+        <td><span class="pill-tipo${r.tipo_gobierno === "MP" ? " mp" : ""}">${escapeHtml(r.tipo_gobierno)}</span></td>
+        <td>${escapeHtml(titleCaseEs(r.provincia))}</td>
+        <td class="num">${fmtCell(r.pim, (v) => fmtSolesMPlain(v, 1))}</td>
+        <td class="num">${fmtCell(r.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
+        <td class="num">${fmtCell(r.avance_pct, (v) => fmtPct(v, 1))}</td>
+        <td class="num">${fmtCell(r.gasto_per_capita, (v) => fmtNum(v, 0))}</td>
+        <td class="num">${fmtCell(r.participacion_inversion_pct, (v) => fmtPct(v, 1))}</td>
+        <td class="num">${fmtCell(r.peso_rubro18_pct, (v) => fmtPct(v, 1))}</td>
+        <td class="num">${fmtCell(r.canon_regalias_focam_acreditado, (v) => fmtSolesMPlain(v, 2))}</td>
+      </tr>`
+      )
+      .join("");
+
+    for (const tr of tbody.querySelectorAll("tr.clickable")) {
+      tr.addEventListener("click", () => {
+        openGovernmentInTab2(depCode, tr.dataset.prov, tr.dataset.gob, anio);
+      });
+    }
+  }
+
+  function openGovernmentInTab2(depCode, provincia, gobId, anio) {
+    document.getElementById("gas-region").value = depCode;
+    populateGasProvincias(depCode);
+    document.getElementById("gas-provincia").value = provincia;
+    populateGasGobiernos(depCode, provincia, gobId);
+    document.getElementById("gas-anio").value = String(anio);
+    switchTab("gasto");
+  }
+
+  // --------------------------------------------------------------------------
+  // PESTAÑA 4: COMPARACIÓN
+  // --------------------------------------------------------------------------
+  const CMP_INDICATORS = {
+    avance_pct: { label: "Avance de ejecución (% del PIM)", unit: "%", scaleM: false, dec: 1, suffix: " %" },
+    gasto_per_capita: { label: "Gasto per cápita (S/ por habitante)", unit: "S/ por habitante", scaleM: false, dec: 0, prefix: "S/ " },
+    participacion_inversion_pct: { label: "Participación de inversión – Genérica 2.6 (%)", unit: "%", scaleM: false, dec: 1, suffix: " %" },
+    canon_regalias_focam_acreditado: { label: "Canon, regalías y FOCAM – transferencias acreditadas (S/ millones)", unit: "S/ millones", scaleM: true, dec: 1, prefix: "S/ ", suffix: " M" },
+    peso_rubro18_pct: { label: "Peso del Rubro 18 en el devengado (%)", unit: "%", scaleM: false, dec: 1, suffix: " %" },
+  };
+
+  function renderComparacion() {
+    const nivel = document.getElementById("cmp-nivel").value;
+    const anio = Number(document.getElementById("cmp-anio").value);
+    const indKey = document.getElementById("cmp-indicador").value;
+    const ind = CMP_INDICATORS[indKey];
+    const nivelTxt =
+      nivel === "R" ? "Gobiernos Regionales" : "Agregado municipal departamental";
+
+    document.getElementById("cmp-chart-rank-title").textContent =
+      `${ind.label} — ${nivelTxt}, ${anio}`;
+    document.getElementById("cmp-chart-rank-unit").textContent =
+      `Unidad: ${ind.unit}. Barras rojas: Cusco e Ica. Barras grises: 10 departamentos comparadores.` +
+      (indKey === "peso_rubro18_pct" ? ` ${RUBRO18_OFICIAL}.` : "");
+
+    const compSet = new Set(["08", "11", ...getComparatorDepCodes()]);
+    const rows = state.resumenNacional.gobiernos_agregados
+      .filter(
+        (r) =>
+          Number(r.anio) === anio &&
+          r.nivel === nivel &&
+          !r.es_regimen_especial &&
+          compSet.has(String(r.dep_code).padStart(2, "0"))
+      )
+      .sort((a, b) => (Number(a[indKey]) || -1) - (Number(b[indKey]) || -1));
+
+    const promNac = getPromNacional(anio, nivel === "R" ? "R" : "M");
+    const promCmp = getPromComparadores(anio, nivel);
+
+    // Líneas de referencia nacional según indicador
+    const markLines = [];
+    let nacVal = null;
+    let nacMed = null;
+    if (promNac) {
+      if (indKey === "avance_pct") {
+        nacVal = promNac.avance_ponderado_pct;
+        nacMed = promNac.avance_mediana_pct;
+      } else if (indKey === "gasto_per_capita") {
+        nacVal = promNac.gasto_per_capita;
+      } else if (indKey === "participacion_inversion_pct") {
+        nacVal = promNac.participacion_inversion_pct;
+      } else if (indKey === "peso_rubro18_pct") {
+        nacVal = promNac.peso_rubro18_pct;
+      }
+    }
+    if (isNum(nacVal)) {
+      markLines.push({
+        xAxis: Number(nacVal),
+        lineStyle: { color: COLORS.ink, type: "dashed", width: 1.8 },
+        label: {
+          show: true,
+          position: "end",
+          distance: 4,
+          formatter: `Prom. nac. ${ind.prefix || ""}${fmtNum(nacVal, ind.dec)}${ind.suffix || ""}`,
+          color: COLORS.ink,
+          fontSize: 10.5,
+          fontWeight: 600,
+        },
+      });
+    }
+    if (isNum(nacMed)) {
+      markLines.push({
+        xAxis: Number(nacMed),
+        lineStyle: { color: COLORS.muted, type: "dotted", width: 1.6 },
+        label: { show: false },
+      });
+    }
+
+    const refNotes = [];
+    if (isNum(nacVal)) refNotes.push(`Promedio nacional: ${ind.prefix || ""}${fmtNum(nacVal, ind.dec)}${ind.suffix || ""}`);
+    if (isNum(nacMed)) refNotes.push(`Mediana nacional: ${fmtPct(nacMed, 1)}`);
+    document.getElementById("cmp-chart-rank-unit").textContent =
+      `Unidad: ${ind.unit}. Rojo: Cusco e Ica; gris: 10 comparadores.` +
+      (refNotes.length ? ` ${refNotes.join(" · ")}.` : "") +
+      (indKey === "peso_rubro18_pct" ? ` ${RUBRO18_OFICIAL}.` : "");
+
+    const chart = getChart("chart-cmp-rank");
+    chart.setOption(
+      {
+        animationDuration: 350,
+        grid: { left: 10, right: 66, top: 28, bottom: 42, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const r = params[0].data.raw;
+            return [
+              `<strong>${escapeHtml(depLabel(r.dep_code, r.departamento))} – ${nivelTxt} (${anio})</strong>`,
+              `PIM: ${fmtSolesExact(r.pim)} (${fmtSolesM(r.pim, 1)})`,
+              `Devengado: ${fmtSolesExact(r.devengado)} (${fmtSolesM(r.devengado, 1)})`,
+              `Avance: ${fmtPct(r.avance_pct, 2)}`,
+              `Gasto per cápita: ${fmtPerCapita(r.gasto_per_capita)}`,
+              `Inversión (Gen. 2.6): ${fmtPct(r.participacion_inversion_pct, 1)}`,
+              `Rubro 18 en gasto: ${fmtPct(r.peso_rubro18_pct, 1)}`,
+              `Canon, regalías y FOCAM (transf.): ${fmtSolesM(r.canon_regalias_focam_acreditado, 2)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          min: 0,
+          max: indKey === "avance_pct" ? 100 : undefined,
+          name: ind.unit,
+          nameLocation: "middle",
+          nameGap: 25,
+          splitNumber: window.innerWidth < 520 ? 4 : 5,
+          nameTextStyle: { fontSize: 10.5, color: COLORS.muted },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), fontSize: 11, color: COLORS.muted },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: rows.map((r) => depLabel(r.dep_code, r.departamento)),
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+          axisLabel: {
+            fontSize: 11.5,
+            color: COLORS.ink,
+            formatter: (name) => (name === "Cusco" || name === "Ica" ? `{focal|${name}}` : name),
+            rich: { focal: { fontWeight: 700, color: COLORS.redDark } },
+          },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 20,
+            data: rows.map((r) => {
+              const code = String(r.dep_code).padStart(2, "0");
+              const raw = r[indKey];
+              const plotVal = isNum(raw)
+                ? ind.scaleM
+                  ? Number((Number(raw) / 1e6).toFixed(4))
+                  : Number(raw)
+                : null;
+              return {
+                value: plotVal,
+                itemStyle: {
+                  color: code === "08" ? COLORS.red : code === "11" ? COLORS.redDark : COLORS.grayBar,
+                  borderRadius: [0, 3, 3, 0],
+                },
+                raw: r,
+              };
+            }),
+            label: {
+              show: true,
+              position: "right",
+              fontSize: 10.5,
+              color: COLORS.ink,
+              formatter: (p) =>
+                isNum(p.value)
+                  ? `${ind.prefix || ""}${fmtNum(p.value, ind.dec)}${ind.suffix || ""}`
+                  : "Sin dato",
+            },
+            markLine: { symbol: ["none", "none"], silent: true, data: markLines },
+          },
+        ],
+      },
+      true
+    );
+
+    renderComparacionAcumulado();
+
+    // Tabla comparativa (12 departamentos ordenados descendente + referencias)
+    document.getElementById("cmp-table-title").textContent =
+      `Tabla comparativa — ${nivelTxt} (${anio})`;
+
+    const sortedDesc = [...rows].reverse();
+    const tbody = document.getElementById("cmp-tbody");
+    const fmtNumCell = (v, fn) =>
+      isNum(v) ? escapeHtml(fn(v)) : `<span class="sin-dato">Sin dato</span>`;
+
+    const trHtml = sortedDesc.map((r) => {
+      const code = String(r.dep_code).padStart(2, "0");
+      const isFocal = code === "08" || code === "11";
+      return `
+        <tr class="${isFocal ? "row-focal" : ""}">
+          <td>${escapeHtml(depLabel(r.dep_code, r.departamento))}</td>
+          <td>${isFocal ? "Región focal" : "Comparador"}</td>
+          <td class="num">${fmtNumCell(r.pim, (v) => fmtSolesMPlain(v, 1))}</td>
+          <td class="num">${fmtNumCell(r.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
+          <td class="num">${fmtNumCell(r.avance_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(r.gasto_per_capita, (v) => fmtNum(v, 0))}</td>
+          <td class="num">${fmtNumCell(r.participacion_inversion_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(r.peso_rubro18_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(r.canon_regalias_focam_acreditado, (v) => fmtSolesMPlain(v, 1))}</td>
+        </tr>`;
+    });
+
+    if (promCmp) {
+      trHtml.push(`
+        <tr class="row-ref">
+          <td>Promedio ponderado 10 comparadores</td>
+          <td>Referencia</td>
+          <td class="num">${fmtNumCell(promCmp.pim, (v) => fmtSolesMPlain(v, 1))}</td>
+          <td class="num">${fmtNumCell(promCmp.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
+          <td class="num">${fmtNumCell(promCmp.avance_ponderado_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(promCmp.gasto_per_capita, (v) => fmtNum(v, 0))}</td>
+          <td class="num">${fmtNumCell(promCmp.participacion_inversion_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(promCmp.peso_rubro18_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(promCmp.canon_regalias_focam_acreditado, (v) => fmtSolesMPlain(v, 1))}</td>
+        </tr>`);
+    }
+    if (promNac) {
+      trHtml.push(`
+        <tr class="row-ref">
+          <td>Promedio ponderado nacional (${promNac.n_gobiernos} gob.)</td>
+          <td>Nacional</td>
+          <td class="num">${fmtNumCell(promNac.pim, (v) => fmtSolesMPlain(v, 1))}</td>
+          <td class="num">${fmtNumCell(promNac.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
+          <td class="num">${fmtNumCell(promNac.avance_ponderado_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(promNac.gasto_per_capita, (v) => fmtNum(v, 0))}</td>
+          <td class="num">${fmtNumCell(promNac.participacion_inversion_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num">${fmtNumCell(promNac.peso_rubro18_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num"><span class="sin-dato">—</span></td>
+        </tr>
+        <tr class="row-ref">
+          <td>Mediana nacional (${nivel === "R" ? "25 GR" : "municipalidades"})</td>
+          <td>Nacional</td>
+          <td class="num"><span class="sin-dato">—</span></td>
+          <td class="num"><span class="sin-dato">—</span></td>
+          <td class="num">${fmtNumCell(promNac.avance_mediana_pct, (v) => fmtPct(v, 1))}</td>
+          <td class="num"><span class="sin-dato">—</span></td>
+          <td class="num"><span class="sin-dato">—</span></td>
+          <td class="num"><span class="sin-dato">—</span></td>
+          <td class="num"><span class="sin-dato">—</span></td>
+        </tr>`);
+    }
+    tbody.innerHTML = trHtml.join("");
+
+    document.getElementById("btn-csv-comparacion").onclick = () => {
+      const csvRows = sortedDesc.map((r) => [
+        anio,
+        nivelTxt,
+        depLabel(r.dep_code, r.departamento),
+        r.es_focal ? "Focal" : "Comparador",
+        r.pim,
+        r.devengado,
+        r.avance_pct,
+        r.gasto_per_capita,
+        r.participacion_inversion_pct,
+        r.peso_rubro18_pct,
+        r.canon_regalias_focam_acreditado,
+      ]);
+      downloadCsv(
+        `comparacion_${nivel.toLowerCase()}_${anio}.csv`,
+        [
+          "anio",
+          "nivel",
+          "departamento",
+          "grupo",
+          "pim_soles",
+          "devengado_soles",
+          "avance_pct",
+          "gasto_per_capita_soles",
+          "inversion_pct",
+          "peso_rubro18_pct",
+          "canon_regalias_focam_acreditado_soles",
+        ],
+        csvRows
+      );
+    };
+  }
+
+  function renderComparacionAcumulado() {
+    const compRows = state.resumenNacional.comparadores
+      .filter((c) => c.es_focal || c.es_comparador)
+      .sort(
+        (a, b) =>
+          (Number(a.canon_regalias_focam_2012_2025) || 0) -
+          (Number(b.canon_regalias_focam_2012_2025) || 0)
+      );
+
+    const depCodes = compRows.map((c) => String(c.dep_code).padStart(2, "0"));
+    const depSet = new Set(depCodes);
+    const acum = (state.resumenNacional.transferencias_canon_dep_2012_2025 || []).filter((r) =>
+      depSet.has(String(r.dep_code).padStart(2, "0"))
+    );
+
+    const groupTotals = new Map();
+    const matrix = new Map();
+    for (const r of acum) {
+      const d = String(r.dep_code).padStart(2, "0");
+      const g = r.concepto_grupo;
+      const v = Number(r.monto_acreditado) || 0;
+      groupTotals.set(g, (groupTotals.get(g) || 0) + v);
+      matrix.set(`${g}||${d}`, (matrix.get(`${g}||${d}`) || 0) + v);
+    }
+
+    const groups = [...groupTotals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map((e) => e[0]);
+
+    const series = groups.map((g) => ({
+      name: g,
+      type: "bar",
+      stack: "canon",
+      barMaxWidth: 20,
+      itemStyle: { color: COLORS.conceptPalette[g] || COLORS.grayBar },
+      data: depCodes.map((d) => Number(((matrix.get(`${g}||${d}`) || 0) / 1e6).toFixed(2))),
+    }));
+
+    const chart = getChart("chart-cmp-acum");
+    chart.setOption(
+      {
+        animationDuration: 350,
+        legend: { top: 0, type: "scroll", textStyle: { fontSize: 11, color: COLORS.ink } },
+        grid: { left: 10, right: 20, top: 36, bottom: 42, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const title = params[0].axisValue;
+            let tot = 0;
+            const lines = [`<strong>${escapeHtml(title)} (2012–2025)</strong>`];
+            for (const p of params) {
+              const s = (Number(p.value) || 0) * 1e6;
+              if (s <= 0) continue;
+              tot += s;
+              lines.push(`${p.marker}${escapeHtml(p.seriesName)}: <strong>${fmtSolesM(s, 1)}</strong>`);
+            }
+            lines.push(`<strong>Total acumulado: ${fmtSolesM(tot, 1)}</strong>`);
+            return lines.join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "value",
+          name: "S/ millones",
+          nameLocation: "middle",
+          nameGap: 25,
+          splitNumber: window.innerWidth < 520 ? 4 : 5,
+          nameTextStyle: { fontSize: 10.5, color: COLORS.muted },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), fontSize: 11, color: COLORS.muted },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        yAxis: {
+          type: "category",
+          data: compRows.map((c) => depLabel(c.dep_code, c.departamento)),
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+          axisLabel: {
+            fontSize: 11.5,
+            color: COLORS.ink,
+            formatter: (name) => (name === "Cusco" || name === "Ica" ? `{focal|${name}}` : name),
+            rich: { focal: { fontWeight: 700, color: COLORS.redDark } },
+          },
+        },
+        series,
+      },
+      true
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // PESTAÑA 5: TENDENCIA 2012-2026
+  // --------------------------------------------------------------------------
+  function populateTenMunis(depCode) {
+    const sel = document.getElementById("ten-muni");
+    sel.innerHTML = "";
+    const munis = state.catalogo.gobiernos
+      .filter((g) => String(g.dep_code).padStart(2, "0") === depCode && g.nivel === "M")
+      .sort((a, b) => a.nombre_normalizado.localeCompare(b.nombre_normalizado, "es"));
+    for (const m of munis) {
+      const opt = document.createElement("option");
+      opt.value = m.gob_id;
+      opt.textContent = `${m.nombre_normalizado} (${titleCaseEs(m.provincia)})`;
+      sel.appendChild(opt);
+    }
+    // Preseleccionar Megantoni en Cusco o Pisco en Ica si existe para mostrar caso real útil
+    const preferred = depCode === "08" ? "M_301884" : "M_300995";
+    if ([...sel.options].some((o) => o.value === preferred)) {
+      sel.value = preferred;
+    }
+  }
+
+  async function renderTendencia() {
+    const ambito = document.getElementById("ten-ambito").value;
+    const moneda = document.getElementById("ten-moneda").value;
+    const muniGroup = document.getElementById("ten-muni-group");
+    const years = state.resumenNacional.metadata.anios_disponibles.map(Number);
+    const currentYear = Number(state.resumenNacional.metadata.anio_en_curso);
+    const cutoffIso = state.resumenNacional.metadata.fecha_corte_ultimo_anio || "";
+    const cutoffMonth = cutoffIso.length >= 7 ? parseInt(cutoffIso.slice(5, 7), 10) : 12;
+
+    let gobId = ambito;
+    let gobLabel = "";
+    let nivelRef = "R";
+    let annualRows = [];
+    let mensualMap = {};
+    let isDistrict = false;
+    let metaGob = null;
+
+    if (ambito === "MUNI_08" || ambito === "MUNI_11") {
+      const depCode = ambito === "MUNI_08" ? "08" : "11";
+      muniGroup.classList.remove("hidden");
+      if (muniGroup.dataset.dep !== depCode) {
+        muniGroup.dataset.dep = depCode;
+        populateTenMunis(depCode);
+      }
+      gobId = document.getElementById("ten-muni").value;
+      metaGob = state.catalogoById.get(gobId);
+      gobLabel = metaGob ? metaGob.nombre_normalizado : gobId;
+      nivelRef = "M";
+      isDistrict = true;
+
+      const [regRes, regMens] = await Promise.all([
+        loadRegionResumen(depCode),
+        loadRegionMensual(depCode),
+      ]);
+      annualRows = regRes.resumen.filter((r) => r.gob_id === gobId);
+      mensualMap = (regMens.series && regMens.series[gobId]) || {};
+    } else {
+      muniGroup.classList.add("hidden");
+      const labels = {
+        GR_446: "GR Cusco",
+        MDEP_08: "Municipalidades de Cusco (agregado)",
+        GR_449: "GR Ica",
+        MDEP_11: "Municipalidades de Ica (agregado)",
+      };
+      gobLabel = labels[ambito] || ambito;
+      nivelRef = ambito.startsWith("GR_") ? "R" : "M";
+      annualRows = state.resumenNacional.gobiernos_agregados.filter(
+        (r) => r.gob_id === gobId
+      );
+      const tenAgg = await loadTendenciaAgregada();
+      mensualMap = (tenAgg.series && tenAgg.series[gobId]) || {};
+    }
+
+    const byYear = new Map(annualRows.map((r) => [Number(r.anio), r]));
+
+    // Aviso de casos borde (huecos 2012-2017 o creación post-2012)
+    const notice = document.getElementById("ten-notice");
+    const notes = [];
+    if (isDistrict) {
+      notes.push(
+        "El gasto per cápita distrital cubre 2018–2026 según la serie oficial del INEI; 2012–2017 se muestra como hueco («Sin dato») sin interpolación."
+      );
+      if (metaGob && Number(metaGob.primer_anio) > years[0]) {
+        notes.push(
+          `${metaGob.nombre_normalizado} registra datos SIAF desde ${metaGob.primer_anio} (distrito creado después de 2012); los años anteriores aparecen vacíos.`
+        );
+      }
+    }
+    if (notes.length) {
+      notice.textContent = notes.join(" ");
+      notice.classList.remove("hidden");
+    } else {
+      notice.classList.add("hidden");
+    }
+
+    const monedaLabel =
+      moneda === "constante" ? "soles constantes de 2025" : "soles corrientes";
+
+    // 5A. PIM y devengado anuales (2012-2026)
+    document.getElementById("ten-chart-montos-title").textContent =
+      `PIM y devengado anuales (2012–2026) — ${gobLabel} (${monedaLabel})`;
+
+    const pimSeries = years.map((y) => {
+      const r = byYear.get(y);
+      const v = getAmount(r, "pim", moneda);
+      return v !== null ? Number((v / 1e6).toFixed(4)) : null;
+    });
+    const devSeries = years.map((y) => {
+      const r = byYear.get(y);
+      const v = getAmount(r, "devengado", moneda);
+      return v !== null ? Number((v / 1e6).toFixed(4)) : null;
+    });
+
+    getChart("chart-ten-montos").setOption(
+      {
+        animationDuration: 350,
+        legend: { top: 0, textStyle: { fontSize: 11.5, color: COLORS.ink } },
+        grid: { left: 64, right: 20, top: 34, bottom: 28 },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const y = Number(params[0].axisValue);
+            const r = byYear.get(y);
+            if (!r) return `<strong>${y}</strong><br/>Sin dato (sin registro SIAF)`;
+            const pim = getAmount(r, "pim", moneda);
+            const dev = getAmount(r, "devengado", moneda);
+            return [
+              `<strong>${escapeHtml(gobLabel)} (${y})</strong>`,
+              `PIM (${monedaLabel}): <strong>${fmtSolesExact(pim)}</strong> (${fmtSolesM(pim, 1)})`,
+              `Devengado: <strong>${fmtSolesExact(dev)}</strong> (${fmtSolesM(dev, 1)})`,
+              `Avance: ${fmtPct(r.avance_pct, 2)}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: years.map(String),
+          axisLabel: { color: COLORS.ink, fontSize: 11 },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        yAxis: {
+          type: "value",
+          name: "S/ millones",
+          nameTextStyle: { color: COLORS.muted, fontSize: 11 },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        series: [
+          {
+            name: "PIM",
+            type: "bar",
+            barMaxWidth: 18,
+            itemStyle: { color: COLORS.grayLight, borderRadius: [3, 3, 0, 0] },
+            data: pimSeries,
+          },
+          {
+            name: "Devengado",
+            type: "bar",
+            barMaxWidth: 18,
+            itemStyle: { color: COLORS.red, borderRadius: [3, 3, 0, 0] },
+            data: devSeries,
+          },
+        ],
+      },
+      true
+    );
+
+    // 5B. Avance anual (%) vs Promedio nacional del mismo nivel (connectNulls: false!)
+    document.getElementById("ten-chart-avance-title").textContent =
+      `Avance de ejecución anual (% del PIM), 2012–2026 — ${gobLabel}`;
+    const avGob = years.map((y) => {
+      const r = byYear.get(y);
+      return r && isNum(r.avance_pct) ? Number(r.avance_pct) : null;
+    });
+    const avNac = years.map((y) => {
+      const p = getPromNacional(y, nivelRef);
+      return p && isNum(p.avance_ponderado_pct) ? Number(p.avance_ponderado_pct) : null;
+    });
+
+    getChart("chart-ten-avance").setOption(
+      {
+        animationDuration: 350,
+        legend: { top: 0, textStyle: { fontSize: 11.5, color: COLORS.ink } },
+        grid: { left: 52, right: 20, top: 34, bottom: 28 },
+        tooltip: {
+          trigger: "axis",
+          formatter: (params) => {
+            const y = params[0].axisValue;
+            const lines = [`<strong>${y}</strong>`];
+            for (const p of params) {
+              lines.push(`${p.marker}${escapeHtml(p.seriesName)}: <strong>${fmtPct(p.value, 1)}</strong>`);
+            }
+            return lines.join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: years.map(String),
+          axisLabel: { color: COLORS.ink, fontSize: 11 },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: 100,
+          axisLabel: { formatter: (v) => `${v} %`, color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        series: [
+          {
+            name: gobLabel,
+            type: "line",
+            connectNulls: false,
+            symbol: "circle",
+            symbolSize: 6,
+            lineStyle: { color: COLORS.red, width: 2.6 },
+            itemStyle: { color: COLORS.red },
+            data: avGob,
+          },
+          {
+            name: nivelRef === "R" ? "Promedio nacional GR" : "Promedio nacional municipal",
+            type: "line",
+            connectNulls: false,
+            symbol: "none",
+            lineStyle: { color: COLORS.ink, width: 1.8, type: "dashed" },
+            itemStyle: { color: COLORS.ink },
+            data: avNac,
+          },
+        ],
+      },
+      true
+    );
+
+    // 5C. Gasto per cápita anual (2012-2026) — muestra hueco 2012-2017 sin interpolar!
+    document.getElementById("ten-chart-pc-title").textContent =
+      `Gasto per cápita anual (2012–2026) — ${gobLabel} (${monedaLabel})`;
+    const pcGob = years.map((y) => {
+      const r = byYear.get(y);
+      return getAmount(r, "gasto_per_capita", moneda);
+    });
+    const pcNac = years.map((y) => {
+      const p = getPromNacional(y, nivelRef);
+      return getAmount(p, "gasto_per_capita", moneda);
+    });
+
+    getChart("chart-ten-pc").setOption(
+      {
+        animationDuration: 350,
+        legend: { top: 0, textStyle: { fontSize: 11.5, color: COLORS.ink } },
+        grid: { left: 66, right: 20, top: 34, bottom: 28 },
+        tooltip: {
+          trigger: "axis",
+          formatter: (params) => {
+            const y = params[0].axisValue;
+            const lines = [`<strong>${y}</strong>`];
+            for (const p of params) {
+              lines.push(
+                `${p.marker}${escapeHtml(p.seriesName)}: <strong>${isNum(p.value) ? `S/ ${fmtNum(p.value, 2)} / hab.` : "Sin dato"}</strong>`
+              );
+            }
+            return lines.join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: years.map(String),
+          axisLabel: { color: COLORS.ink, fontSize: 11 },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        yAxis: {
+          type: "value",
+          name: "S/ hab.",
+          nameTextStyle: { color: COLORS.muted, fontSize: 10.5 },
+          axisLabel: { formatter: (v) => fmtNum(v, 0), color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        series: [
+          {
+            name: gobLabel,
+            type: "line",
+            connectNulls: false,
+            symbol: "circle",
+            symbolSize: 6,
+            lineStyle: { color: COLORS.red, width: 2.6 },
+            itemStyle: { color: COLORS.red },
+            data: pcGob,
+            markArea: isDistrict
+              ? {
+                  silent: true,
+                  itemStyle: { color: "rgba(230, 232, 236, 0.55)" },
+                  label: {
+                    show: true,
+                    position: "insideTop",
+                    color: COLORS.muted,
+                    fontSize: 10.5,
+                  },
+                  data: [[{ name: "Sin dato INEI (2012–2017)", xAxis: "2012" }, { xAxis: "2017" }]],
+                }
+              : undefined,
+          },
+          {
+            name: nivelRef === "R" ? "Nacional GR" : "Nacional municipal",
+            type: "line",
+            connectNulls: false,
+            symbol: "none",
+            lineStyle: { color: COLORS.ink, width: 1.8, type: "dashed" },
+            itemStyle: { color: COLORS.ink },
+            data: pcNac,
+          },
+        ],
+      },
+      true
+    );
+
+    // 5D. Curva mensual acumulada (% del PIM anual): año en curso trazo grueso rojo, previos gris fino
+    document.getElementById("ten-chart-mensual-title").textContent =
+      `Curva mensual acumulada de ejecución (% del PIM anual), enero–diciembre — ${gobLabel}`;
+
+    const mensualSeries = [];
+    for (const y of years) {
+      const r = byYear.get(y);
+      const arr = mensualMap[String(y)];
+      if (!r || !isNum(r.pim) || Number(r.pim) <= 0 || !arr || !arr.length) continue;
+      const pim = Number(r.pim);
+      const isCurrent = y === currentYear;
+      const isPrev = y === currentYear - 1;
+      const pctArr = arr.map((acumVal, idx) => {
+        if (isCurrent && idx + 1 > cutoffMonth) return null;
+        return Number(((Number(acumVal) / pim) * 100).toFixed(2));
+      });
+      mensualSeries.push({
+        name: String(y),
+        type: "line",
+        connectNulls: false,
+        showSymbol: isCurrent,
+        symbolSize: isCurrent ? 5 : 3,
+        z: isCurrent ? 10 : isPrev ? 5 : 2,
+        lineStyle: {
+          color: isCurrent ? COLORS.red : isPrev ? COLORS.grayPrev : COLORS.grayLine,
+          width: isCurrent ? 3.4 : isPrev ? 1.8 : 1.1,
+        },
+        itemStyle: {
+          color: isCurrent ? COLORS.red : isPrev ? COLORS.grayPrev : COLORS.grayLine,
+        },
+        emphasis: { focus: "series", lineStyle: { width: isCurrent ? 4 : 2.2 } },
+        data: pctArr,
+      });
+    }
+
+    getChart("chart-ten-mensual").setOption(
+      {
+        animationDuration: 350,
+        legend: {
+          top: 0,
+          type: "scroll",
+          textStyle: { fontSize: 11, color: COLORS.ink },
+        },
+        grid: { left: 52, right: 24, top: 36, bottom: 28 },
+        tooltip: {
+          trigger: "axis",
+          formatter: (params) => {
+            const mes = params[0].axisValue;
+            const sorted = [...params]
+              .filter((p) => isNum(p.value))
+              .sort((a, b) => Number(b.seriesName) - Number(a.seriesName));
+            const lines = [`<strong>${escapeHtml(mes)} — ${escapeHtml(gobLabel)}</strong>`];
+            for (const p of sorted.slice(0, 8)) {
+              const bold = Number(p.seriesName) === currentYear;
+              lines.push(
+                `${p.marker}${bold ? "<strong>" : ""}${p.seriesName}: ${fmtPct(p.value, 1)}${bold ? "</strong>" : ""}`
+              );
+            }
+            if (sorted.length > 8) {
+              lines.push(`<span style="color:#5A626E;font-size:11px">(+${sorted.length - 8} años anteriores)</span>`);
+            }
+            return lines.join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: MESES_CORTOS,
+          axisLabel: { color: COLORS.ink, fontSize: 11.5 },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+        },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: 100,
+          axisLabel: { formatter: (v) => `${v} %`, color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        series: mensualSeries,
+      },
+      true
+    );
+
+    // Exportar CSV de Tendencia
+    document.getElementById("btn-csv-tendencia").onclick = () => {
+      const csvRows = years.map((y) => {
+        const r = byYear.get(y);
+        return [
+          y,
+          gobId,
+          gobLabel,
+          monedaLabel,
+          r ? getAmount(r, "pim", moneda) : "",
+          r ? getAmount(r, "devengado", moneda) : "",
+          r && isNum(r.avance_pct) ? r.avance_pct : "",
+          r ? getAmount(r, "gasto_per_capita", moneda) : "",
+          r && isNum(r.participacion_inversion_pct) ? r.participacion_inversion_pct : "",
+          r && isNum(r.canon_regalias_focam_acreditado) ? r.canon_regalias_focam_acreditado : "",
+        ];
+      });
+      downloadCsv(
+        `tendencia_${gobId}_2012_2026.csv`,
+        [
+          "anio",
+          "gob_id",
+          "gobierno",
+          "escala_monetaria",
+          "pim_soles",
+          "devengado_soles",
+          "avance_pct",
+          "gasto_per_capita_soles",
+          "inversion_pct",
+          "canon_regalias_focam_acreditado_soles",
+        ],
+        csvRows
+      );
+    };
+  }
+
+  // --------------------------------------------------------------------------
+  // METODOLOGÍA (poblar dinámicamente conceptos y comparadores desde metadata)
+  // --------------------------------------------------------------------------
+  function populateMetodologia() {
+    const meta = state.resumenNacional.metadata || {};
+    const listEl = document.getElementById("method-concepts-list");
+    const concepts = meta.conceptos_canon_regalias_focam || [];
+    listEl.innerHTML = concepts
+      .map((c) => `<li><code>${escapeHtml(c.codigo)}</code> – ${escapeHtml(c.nombre)}</li>`)
+      .join("");
+
+    const compNames = (state.resumenNacional.comparadores || [])
+      .filter((c) => c.es_comparador)
+      .map((c) => depLabel(c.dep_code, c.departamento));
+    if (compNames.length) {
+      const last = compNames[compNames.length - 1];
+      const joined = `${compNames.slice(0, -1).join(", ")} y ${last}`;
+      document.getElementById("method-comparators-text").textContent = joined;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Navegación entre pestañas y carga diferida
+  // --------------------------------------------------------------------------
+  async function switchTab(tabId) {
+    state.activeTab = tabId;
+    for (const btn of document.querySelectorAll(".tab-btn")) {
+      const active = btn.dataset.tab === tabId;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    for (const panel of document.querySelectorAll(".tab-panel")) {
+      panel.classList.toggle("active", panel.id === `panel-${tabId}`);
+    }
+
+    try {
+      if (tabId === "resumen") renderResumen();
+      else if (tabId === "gasto") await renderGasto();
+      else if (tabId === "territorio") await renderTerritorio();
+      else if (tabId === "comparacion") renderComparacion();
+      else if (tabId === "tendencia") await renderTendencia();
+    } catch (err) {
+      console.error(err);
+      showGlobalError(`Error al cargar la sección: ${err.message}`);
+    }
+    setTimeout(resizeVisibleCharts, 40);
+  }
+
+  // --------------------------------------------------------------------------
+  // Inicialización (solo carga inicial ligera: resumen_nacional + catalogo)
+  // --------------------------------------------------------------------------
+  async function init() {
+    try {
+      const [resNac, catalogo] = await Promise.all([
+        fetchJson("data/json/resumen_nacional.json"),
+        fetchJson("data/json/catalogo_gobiernos.json"),
+      ]);
+      state.resumenNacional = resNac;
+      state.catalogo = catalogo;
+
+      for (const g of catalogo.gobiernos || []) {
+        state.catalogoById.set(g.gob_id, g);
+        if (g.ubigeo_inei) {
+          state.catalogoByUbigeo.set(String(g.ubigeo_inei).padStart(6, "0"), g);
+        }
+      }
+
+      const meta = resNac.metadata || {};
+      const years = meta.anios_disponibles || [2026];
+      const latestYear = meta.anio_en_curso || Math.max(...years);
+
+      document.getElementById("cutoff-date").textContent = fmtCutoffDate(
+        meta.fecha_corte_ultimo_anio
+      );
+
+      // Selectores de año
+      populateYearSelect("res-anio", years, latestYear);
+      populateYearSelect("gas-anio", years, latestYear);
+      populateYearSelect("ter-anio", years, latestYear);
+      populateYearSelect("cmp-anio", years, latestYear);
+
+      // Selectores de Pestaña 2
+      populateGasProvincias("08");
+      populateMetodologia();
+
+      // Eventos de pestañas
+      for (const btn of document.querySelectorAll(".tab-btn")) {
+        btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+      }
+      document.getElementById("footer-method-link").addEventListener("click", () => {
+        switchTab("metodologia");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+
+      // Eventos Pestaña 1
+      document.getElementById("res-anio").addEventListener("change", renderResumen);
+      document.getElementById("res-moneda").addEventListener("change", renderResumen);
+
+      // Eventos Pestaña 2
+      document.getElementById("gas-region").addEventListener("change", (e) => {
+        populateGasProvincias(e.target.value);
+        renderGasto();
+      });
+      document.getElementById("gas-provincia").addEventListener("change", (e) => {
+        const dep = document.getElementById("gas-region").value;
+        populateGasGobiernos(dep, e.target.value);
+        renderGasto();
+      });
+      document.getElementById("gas-gobierno").addEventListener("change", renderGasto);
+      document.getElementById("gas-anio").addEventListener("change", renderGasto);
+
+      // Eventos Pestaña 3
+      document.getElementById("ter-region").addEventListener("change", renderTerritorio);
+      document.getElementById("ter-anio").addEventListener("change", renderTerritorio);
+      document.getElementById("ter-indicador").addEventListener("change", renderTerritorio);
+      document.getElementById("ter-search").addEventListener("input", renderTerritoryTable);
+      document.getElementById("ter-prov-filter").addEventListener("change", renderTerritoryTable);
+      for (const th of document.querySelectorAll("#ter-table thead th[data-sort]")) {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          if (state.territorySort.key === key) {
+            state.territorySort.dir = state.territorySort.dir === "asc" ? "desc" : "asc";
+          } else {
+            state.territorySort.key = key;
+            state.territorySort.dir =
+              key === "distrito" || key === "provincia" || key === "tipo_gobierno"
+                ? "asc"
+                : "desc";
+          }
+          renderTerritoryTable();
+        });
+      }
+
+      // Eventos Pestaña 4
+      document.getElementById("cmp-nivel").addEventListener("change", renderComparacion);
+      document.getElementById("cmp-anio").addEventListener("change", renderComparacion);
+      document.getElementById("cmp-indicador").addEventListener("change", renderComparacion);
+
+      // Eventos Pestaña 5
+      document.getElementById("ten-ambito").addEventListener("change", renderTendencia);
+      document.getElementById("ten-muni").addEventListener("change", renderTendencia);
+      document.getElementById("ten-moneda").addEventListener("change", renderTendencia);
+
+      // Render inicial: Pestaña 1 (Resumen)
+      renderResumen();
+    } catch (err) {
+      console.error(err);
+      showGlobalError(
+        `No se pudieron cargar los datos iniciales del observatorio: ${err.message}. ` +
+          "Si está probando en local, genere dist/ con 'python scripts/build_site.py' y sirva con 'python -m http.server'."
+      );
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

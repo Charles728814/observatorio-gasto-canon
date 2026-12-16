@@ -1,4 +1,6 @@
 data/raw/
+dist/
+_pages_dist/
 __pycache__/
 *.pyc
 .venv/

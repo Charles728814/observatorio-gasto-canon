@@ -66,10 +66,7 @@ jobs:
           fi
 
       - name: Preparar artefacto estático para GitHub Pages
-        run: |
-          mkdir -p _pages_dist/data
-          cp -r site/. _pages_dist/
-          cp -r data/processed/. _pages_dist/data/
+        run: python scripts/build_site.py --out _pages_dist
 
       - name: Subir artefacto de GitHub Pages
         uses: actions/upload-pages-artifact@v3
