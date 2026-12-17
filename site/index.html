@@ -59,7 +59,7 @@
                 <label for="res-anio">Año</label>
                 <select id="res-anio"></select>
               </div>
-              <div class="res-toggles" role="group" aria-label="Comparar con">
+              <div class="res-toggles" role="group" aria-label="Comparar con (una a la vez)">
                 <span class="res-toggles-label">Comparar con</span>
                 <button type="button" class="toggle-btn" data-cmp="nac" aria-pressed="false">Promedio nacional</button>
                 <button type="button" class="toggle-btn" data-cmp="max" aria-pressed="false">Región con mayor avance</button>
@@ -72,19 +72,11 @@
               <div class="donut-facts" id="res-facts"></div>
             </div>
 
-            <div class="donut-cmp-grid" id="res-cmp-grid">
-              <div class="donut-cmp-card hidden" data-cmp-card="nac">
-                <div id="chart-res-donut-nac" class="donut-box"></div>
-                <p class="donut-caption" id="res-cap-nac"></p>
-              </div>
-              <div class="donut-cmp-card hidden" data-cmp-card="max">
-                <div id="chart-res-donut-max" class="donut-box"></div>
-                <p class="donut-caption" id="res-cap-max"></p>
-              </div>
-              <div class="donut-cmp-card hidden" data-cmp-card="min">
-                <div id="chart-res-donut-min" class="donut-box"></div>
-                <p class="donut-caption" id="res-cap-min"></p>
-              </div>
+            <div class="res-cmp-card hidden" id="res-cmp-card">
+              <p class="cmp-diff" id="res-cmp-diff" aria-live="polite"></p>
+              <div id="chart-res-cmp" class="chart-box res-cmp-box"></div>
+              <p class="chart-unit" id="res-cmp-caption"></p>
+              <p class="chart-unit">Unidad: % del PIM. El tramo rayado es la diferencia entre las dos barras, en puntos porcentuales (p. p.).</p>
             </div>
 
             <div class="res-foot">

@@ -357,7 +357,7 @@
       geoPeru: null,
     },
     resSelectedDep: null,
-    resCmp: new Set(),
+    resCmp: null, // "nac" | "max" | "min" | null (una comparación a la vez)
     resMapClickBound: false,
     charts: {},
     territorySort: { key: "pim", dir: "desc" },
@@ -738,6 +738,146 @@
     );
   }
 
+  // Dos barras (GR elegido frente a la referencia). El tramo de la barra más alta
+  // que sobresale de la más baja se dibuja rayado: es la diferencia en p. p.
+  function renderResumenCmpBars(grNombre, avGr, ref, anio, periodo) {
+    const badge = document.getElementById("res-cmp-diff");
+    const caption = document.getElementById("res-cmp-caption");
+    const refNombre = ref.nombre;
+    caption.textContent = `${grNombre} frente a ${refNombre} (${ref.detalle}), ${anio}, al ${periodo.fecha}.`;
+    if (!isNum(avGr) || !isNum(ref.avance)) {
+      badge.textContent = "Sin dato para comparar";
+      badge.className = "cmp-diff";
+      renderEmptyChart("chart-res-cmp", "Sin dato para comparar");
+      return;
+    }
+    const diff = avGr - ref.avance;
+    const absTxt = `${fmtNum(Math.abs(diff), 1)} p. p.`;
+    const rel = ref.avance !== 0 ? (diff / ref.avance) * 100 : null;
+    if (Math.abs(diff) < 0.05) {
+      badge.innerHTML = `<strong>Sin diferencia</strong>: ${escapeHtml(grNombre)} y ${escapeHtml(refNombre)} tienen el mismo avance.`;
+      badge.className = "cmp-diff";
+    } else {
+      const arriba = diff > 0;
+      badge.innerHTML =
+        `<strong>${arriba ? "+" : "−"}${escapeHtml(absTxt)}</strong> ` +
+        `${escapeHtml(grNombre)} está ${escapeHtml(absTxt)} ${arriba ? "por encima" : "por debajo"} ${escapeHtml(ref.de)}` +
+        (isNum(rel) ? ` (${arriba ? "+" : "−"}${fmtNum(Math.abs(rel), 1)} % en términos relativos)` : "") + ".";
+      badge.className = `cmp-diff ${arriba ? "cmp-up" : "cmp-down"}`;
+    }
+
+    const vals = [avGr, ref.avance];
+    const colors = [COLORS.red, COLORS.grayPrev];
+    const low = Math.min(...vals);
+    const hiIdx = vals[0] >= vals[1] ? 0 : 1;
+    const isMobile = window.innerWidth < 520;
+    const cats = [grNombre, refNombre];
+    const yMax = Math.max(100, Math.ceil(Math.max(...vals) / 10) * 10);
+
+    const chart = getChart("chart-res-cmp");
+    chart.setOption(
+      {
+        animationDuration: 350,
+        grid: { left: 8, right: 12, top: 30, bottom: 8, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const i = params[0].dataIndex;
+            return `<strong>${escapeHtml(cats[i])}</strong><br/>Avance: <strong>${fmtPct(vals[i], 1)}</strong> del PIM`;
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: cats,
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+          axisTick: { show: false },
+          axisLabel: { color: COLORS.ink, fontSize: 12, fontWeight: 600, interval: 0, width: isMobile ? 110 : 180, overflow: "break" },
+        },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: yMax,
+          axisLabel: { formatter: (v) => `${v} %`, color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        series: [
+          {
+            name: "Base",
+            type: "bar",
+            stack: "avance",
+            barWidth: isMobile ? "38%" : "30%",
+            data: vals.map((v, i) => ({
+              value: i === hiIdx ? low : v,
+              itemStyle: { color: colors[i] },
+            })),
+            label: {
+              show: true,
+              position: "top",
+              fontSize: 13,
+              fontWeight: 700,
+              color: COLORS.ink,
+              formatter: (p) => (p.dataIndex === hiIdx ? "" : `${fmtNum(vals[p.dataIndex], 1)} %`),
+            },
+            markLine: {
+              // Conector entre las dos barras al nivel de la más baja, con la diferencia al centro
+              silent: true,
+              symbol: ["none", "none"],
+              lineStyle: { color: COLORS.ink, type: "dashed", width: 1.3 },
+              label: {
+                show: Math.abs(diff) >= 0.05,
+                position: "middle",
+                formatter: `${diff >= 0 ? "+" : "−"}${fmtNum(Math.abs(diff), 1)} p. p.`,
+                fontSize: isMobile ? 13 : 15,
+                fontWeight: 800,
+                color: diff >= 0 ? COLORS.redDark : COLORS.ink,
+                backgroundColor: "#FFFFFF",
+                borderColor: diff >= 0 ? COLORS.red : COLORS.ink,
+                borderWidth: 1.2,
+                borderRadius: 12,
+                padding: [4, 9],
+                distance: 8,
+              },
+              data: [[{ coord: [0, low] }, { coord: [1, low] }]],
+            },
+          },
+          {
+            name: "Diferencia",
+            type: "bar",
+            stack: "avance",
+            data: vals.map((v, i) => ({
+              value: i === hiIdx ? v - low : 0,
+              itemStyle: {
+                color: colors[i],
+                opacity: 0.45,
+                decal: { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [3, 3], rotation: -Math.PI / 4, color: "rgba(255,255,255,0.85)" },
+              },
+            })),
+          },
+          {
+            // Rótulo del total encima de la barra más alta
+            name: "Total",
+            type: "bar",
+            barGap: "-100%",
+            silent: true,
+            itemStyle: { color: "transparent" },
+            data: vals.map((v, i) => (i === hiIdx ? v : 0)),
+            label: {
+              show: true,
+              position: "top",
+              fontSize: 13,
+              fontWeight: 700,
+              color: COLORS.ink,
+              formatter: (p) => (p.dataIndex === hiIdx ? `${fmtNum(vals[hiIdx], 1)} %` : ""),
+            },
+            z: 0,
+          },
+        ],
+      },
+      true
+    );
+  }
+
   async function renderResumen() {
     await renderResumenMap();
     const depCode = state.resSelectedDep;
@@ -776,52 +916,43 @@
         <div class="fact-item"><span>Puesto entre los ${todos.length} GR</span><strong>${puesto}.º</strong></div>`
       : `<p class="sin-dato">Sin dato para ${anio}.</p>`;
 
-    // Comparaciones (mismo año y mismo periodo)
+    // Comparación (una a la vez; mismo año y mismo periodo)
     const topDelPais = propio && puesto === 1;
     const ultimoDelPais = propio && puesto === todos.length;
     const cmpSpec = {
       nac: {
         avance: promNac,
-        color: COLORS.ink,
-        center: "promedio nacional",
-        caption: `Promedio simple de los ${todos.length} GR`,
+        nombre: "Promedio nacional",
+        de: "del promedio nacional",
+        detalle: `promedio simple de los ${todos.length} GR`,
       },
       max: {
         avance: maxR ? maxR.avance : null,
-        color: COLORS.grayPrev,
-        center: maxR ? grLabel(data, maxR.gobId) : "",
-        caption: maxR
-          ? `${topDelPais ? "Segundo mayor avance (el GR seleccionado es el primero)" : "Mayor avance del país"}: ${grLabel(data, maxR.gobId)}`
-          : "Sin dato",
+        nombre: maxR ? grLabel(data, maxR.gobId) : "Sin dato",
+        de: maxR ? `del ${grLabel(data, maxR.gobId)}` : "",
+        detalle: topDelPais
+          ? "segundo mayor avance; el GR seleccionado es el primero"
+          : "mayor avance del país",
       },
       min: {
         avance: minR ? minR.avance : null,
-        color: COLORS.grayBar,
-        center: minR ? grLabel(data, minR.gobId) : "",
-        caption: minR
-          ? `${ultimoDelPais ? "Penúltimo avance (el GR seleccionado es el último)" : "Menor avance del país"}: ${grLabel(data, minR.gobId)}`
-          : "Sin dato",
+        nombre: minR ? grLabel(data, minR.gobId) : "Sin dato",
+        de: minR ? `del ${grLabel(data, minR.gobId)}` : "",
+        detalle: ultimoDelPais
+          ? "penúltimo avance; el GR seleccionado es el último"
+          : "menor avance del país",
       },
     };
-    let activos = 0;
-    for (const key of Object.keys(cmpSpec)) {
-      const on = state.resCmp.has(key);
-      const card = document.querySelector(`[data-cmp-card="${key}"]`);
-      card.classList.toggle("hidden", !on);
-      const btn = document.querySelector(`.toggle-btn[data-cmp="${key}"]`);
+    for (const btn of document.querySelectorAll(".toggle-btn[data-cmp]")) {
+      const on = btn.dataset.cmp === state.resCmp;
       btn.classList.toggle("active", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
-      if (!on) continue;
-      activos += 1;
-      const spec = cmpSpec[key];
-      renderDonut(`chart-res-donut-${key}`, spec.avance, spec.color, spec.center, "cmp");
-      const diff = propio && isNum(spec.avance) ? propio.avance - spec.avance : null;
-      const diffTxt = diff === null
-        ? ""
-        : ` · ${grLabel(data, gobId)}: ${diff >= 0 ? "+" : "−"}${fmtNum(Math.abs(diff), 1)} p. p.`;
-      document.getElementById(`res-cap-${key}`).textContent = `${spec.caption}${diffTxt}`;
     }
-    document.getElementById("res-cmp-grid").classList.toggle("hidden", activos === 0);
+    const cmpCard = document.getElementById("res-cmp-card");
+    cmpCard.classList.toggle("hidden", !state.resCmp);
+    if (state.resCmp) {
+      renderResumenCmpBars(grLabel(data, gobId), propio ? propio.avance : null, cmpSpec[state.resCmp], anio, periodo);
+    }
     document.getElementById("res-note").textContent =
       "Las comparaciones usan el mismo año y el mismo periodo. " +
       (periodo.isCurrent
@@ -3512,8 +3643,7 @@
       for (const btn of document.querySelectorAll(".toggle-btn[data-cmp]")) {
         btn.addEventListener("click", () => {
           const key = btn.dataset.cmp;
-          if (state.resCmp.has(key)) state.resCmp.delete(key);
-          else state.resCmp.add(key);
+          state.resCmp = state.resCmp === key ? null : key;
           renderResumen();
         });
       }
