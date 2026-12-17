@@ -518,6 +518,22 @@ def build_all_json(
         {"series": _compact_mensual_map(mens_agg)},
     )
 
+    # 3b. avance_gr_mensual.json: curva acumulada y PIM anual de los 25 GR
+    #     (pestaña Resumen: avance al mismo periodo, promedio simple nacional,
+    #     GR de mayor y de menor avance).
+    mens_gr = mensual[mensual["nivel"] == "R"].copy()
+    pim_gr: dict[str, dict[str, float]] = {}
+    dep_gr: dict[str, str] = {}
+    for (gob_id, anio), grp in mens_gr.groupby(["gob_id", "anio"]):
+        pim_gr.setdefault(str(gob_id), {})[str(int(anio))] = round(
+            float(grp["pim_anual"].iloc[0]), 2
+        )
+        dep_gr[str(gob_id)] = str(grp["dep_code"].iloc[0]).zfill(2)
+    sizes["avance_gr_mensual.json"] = _write_json(
+        json_dir / "avance_gr_mensual.json",
+        {"series": _compact_mensual_map(mens_gr), "pim": pim_gr, "dep_code": dep_gr},
+    )
+
     # 4. Archivos por región focal (carga diferida para Cusco e Ica)
     res_reg_cols = [
         "anio",

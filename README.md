@@ -1,4 +1,4 @@
-# Observatorio del gasto subnacional en regiones con canon
+# Observatorio del gasto subnacional en regiones del Perú
 
 Herramienta pública de datos desarrollada por la **Unidad de Análisis Sociopolítico – Grupo Estrategia** para dar seguimiento a la ejecución presupuestal (2012–2026) del Gobierno Regional de Cusco, el Gobierno Regional de Ica y sus 159 municipalidades provinciales y distritales (116 en Cusco y 43 en Ica), en comparación con los 10 departamentos con mayores transferencias acreditadas de **canon, regalías y FOCAM** (Áncash, Arequipa, Piura, Tacna, Moquegua, La Libertad, Cajamarca, Lima, Apurímac y Puno) y con los promedios y medianas nacionales por nivel de gobierno.
 
@@ -9,8 +9,9 @@ La metodología detallada, definiciones y lista exacta de conceptos incluidos y 
 - **Contraste oficial:** SIAF – Consulta Amigable (`https://apps5.mineco.gob.pe/transparencia/Navegador/Navegar_7.aspx`).
 - **Transferencias por concepto:** Portal de Datos Abiertos del MEF — *Transferencias de fondos y asignaciones financieras* (`{anio}-Transferencias.zip`). Permite construir el indicador **«Canon, regalías y FOCAM (transferencias)»** (13 conceptos) excluyendo renta de aduanas, participaciones, fondos y Plan de Incentivos.
 - **Población:** INEI — *Población total proyectada al 30 de junio por departamento, provincia y distrito, 2018–2026* (distrital) y *Boletín Especial N.° 25* (`proy_03_4.xlsx`, departamental 2012–2026).
-- **Deflactor a soles constantes de 2025:** BCRP — IPC de Lima Metropolitana (`PN38705PM`, promedio anual, base 2025 = 1,0000).
+- **Deflactor a soles constantes de 2025:** BCRP — IPC de Lima Metropolitana (`PN38705PM`). Se sigue calculando en los datos, pero desde el 17-12-2026 el sitio muestra todo en soles corrientes.
 - **Límites distritales:** IDEP (`FeatureServer/5`, capa *Límite Distrital*), simplificados preservando topología (< 3 MB por región).
+- **Límites departamentales (mapa del Perú de la pestaña Resumen):** IDEP (`FeatureServer/3`, capa *Límite Departamental*); se generan con `python scripts/build_geo_peru.py` en `data/processed/geo/peru_departamentos.geojson`.
 
 ## Estructura del repositorio
 - `scraper/`: paquete Python de descarga, agregación, validación, generación de JSON particionados y contraste contra Consulta Amigable.

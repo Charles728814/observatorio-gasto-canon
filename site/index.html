@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Observatorio del gasto subnacional en regiones con canon – Grupo Estrategia</title>
+  <title>Observatorio del gasto subnacional en regiones del Perú – Grupo Estrategia</title>
   <meta name="description" content="Seguimiento público de la ejecución presupuestal 2012–2026 en Cusco, Ica, sus 159 municipalidades, 10 departamentos comparadores y promedios nacionales. Unidad de Análisis Sociopolítico – Grupo Estrategia." />
   <link rel="icon" type="image/png" href="assets/favicon_ge_192.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -15,8 +15,7 @@
         <img src="assets/logo_ge.svg" alt="Grupo Estrategia" class="brand-logo" width="150" height="44" />
         <div class="brand-divider" aria-hidden="true"></div>
         <div class="brand-titles">
-          <h1>Observatorio del gasto subnacional en regiones con canon</h1>
-          <p class="brand-subtitle">Ejecución presupuestal SIAF-MEF (2012–2026) · Cusco, Ica y departamentos comparadores</p>
+          <h1>Observatorio del gasto subnacional en regiones del Perú</h1>
         </div>
       </div>
       <div class="cutoff-badge" id="cutoff-badge" aria-live="polite">
@@ -40,54 +39,75 @@
   <main class="container main-content">
     <div id="global-status" class="status-banner hidden" role="status"></div>
 
-    <!-- PESTAÑA 1: RESUMEN -->
+    <!-- PESTAÑA 1: RESUMEN (panel de detalle a la izquierda, mapa del Perú a la derecha) -->
     <section id="panel-resumen" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-resumen">
-      <div class="controls-bar">
-        <div class="control-group">
-          <label for="res-anio">Año</label>
-          <select id="res-anio"></select>
-        </div>
-        <div class="control-group">
-          <label for="res-moneda">Escala monetaria</label>
-          <select id="res-moneda">
-            <option value="corriente">Soles corrientes</option>
-            <option value="constante">Soles constantes de 2025 (IPC Lima BCRP)</option>
-          </select>
-        </div>
-        <div class="controls-spacer"></div>
-        <button type="button" class="btn-secondary" id="btn-csv-resumen">Descargar CSV</button>
-      </div>
-
-      <div class="kpi-grid" id="res-kpis"></div>
-
-      <div class="charts-grid two-col">
-        <article class="chart-card">
-          <div class="chart-header">
-            <h2 id="res-chart-gr-title">Avance de ejecución presupuestal (% del PIM) — Gobiernos Regionales</h2>
-            <p class="chart-unit">Unidad: porcentaje del PIM (%). Barras rojas: regiones focales. Líneas verticales: promedio ponderado y mediana nacional (25 GR).</p>
+      <div class="res-layout">
+        <article class="chart-card res-detail-card">
+          <div id="res-placeholder" class="res-placeholder">
+            <h2>Seleccione una región en el mapa</h2>
+            <p>Haga clic en <strong>Cusco</strong> o en <strong>Ica</strong> para ver el avance de ejecución presupuestal de su Gobierno Regional. Por ahora solo están disponibles estas dos regiones.</p>
           </div>
-          <div id="chart-res-gr" class="chart-box chart-tall"></div>
-          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+
+          <div id="res-content" class="hidden">
+            <div class="chart-header">
+              <h2 id="res-title">Gobierno Regional</h2>
+              <p class="chart-unit" id="res-period"></p>
+            </div>
+
+            <div class="res-controls">
+              <div class="control-group">
+                <label for="res-anio">Año</label>
+                <select id="res-anio"></select>
+              </div>
+              <div class="res-toggles" role="group" aria-label="Comparar con">
+                <span class="res-toggles-label">Comparar con</span>
+                <button type="button" class="toggle-btn" data-cmp="nac" aria-pressed="false">Promedio nacional</button>
+                <button type="button" class="toggle-btn" data-cmp="max" aria-pressed="false">Región con mayor avance</button>
+                <button type="button" class="toggle-btn" data-cmp="min" aria-pressed="false">Región con menor avance</button>
+              </div>
+            </div>
+
+            <div class="donut-main-wrap">
+              <div id="chart-res-donut-main" class="donut-box donut-box-main" role="img" aria-label="Avance de ejecución del Gobierno Regional seleccionado"></div>
+              <div class="donut-facts" id="res-facts"></div>
+            </div>
+
+            <div class="donut-cmp-grid" id="res-cmp-grid">
+              <div class="donut-cmp-card hidden" data-cmp-card="nac">
+                <div id="chart-res-donut-nac" class="donut-box"></div>
+                <p class="donut-caption" id="res-cap-nac"></p>
+              </div>
+              <div class="donut-cmp-card hidden" data-cmp-card="max">
+                <div id="chart-res-donut-max" class="donut-box"></div>
+                <p class="donut-caption" id="res-cap-max"></p>
+              </div>
+              <div class="donut-cmp-card hidden" data-cmp-card="min">
+                <div id="chart-res-donut-min" class="donut-box"></div>
+                <p class="donut-caption" id="res-cap-min"></p>
+              </div>
+            </div>
+
+            <div class="res-foot">
+              <p class="chart-unit" id="res-note"></p>
+              <button type="button" class="btn-secondary" id="btn-csv-resumen">Descargar CSV (25 GR)</button>
+            </div>
+            <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+          </div>
         </article>
 
-        <article class="chart-card">
+        <article class="chart-card res-map-card">
           <div class="chart-header">
-            <h2 id="res-chart-muni-title">Avance de ejecución presupuestal (% del PIM) — Agregado municipal departamental</h2>
-            <p class="chart-unit">Unidad: porcentaje del PIM (%). Barras rojas: regiones focales. Líneas verticales: promedio ponderado y mediana nacional municipal.</p>
+            <h2>Mapa del Perú por departamento</h2>
+            <p class="chart-unit">En rojo, las regiones disponibles: haga clic para ver el detalle.</p>
           </div>
-          <div id="chart-res-muni" class="chart-box chart-tall"></div>
-          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+          <div id="chart-res-map" class="chart-box res-map-box"></div>
+          <div class="res-region-chips" role="group" aria-label="Elegir región">
+            <button type="button" class="region-chip" data-dep="08">Cusco</button>
+            <button type="button" class="region-chip" data-dep="11">Ica</button>
+          </div>
+          <p class="chart-source">Límites departamentales: IDEP (capa oficial Límite Departamental). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
         </article>
       </div>
-
-      <article class="chart-card">
-        <div class="chart-header">
-          <h2 id="res-chart-canon-title">Canon, regalías y FOCAM (transferencias acreditadas) por concepto — Cusco e Ica</h2>
-          <p class="chart-unit">Unidad: S/ millones (soles corrientes acreditados). Incluye únicamente conceptos de canon, regalías y FOCAM (excluye renta de aduanas, participaciones, fondos y Plan de Incentivos).</p>
-        </div>
-        <div id="chart-res-canon" class="chart-box chart-medium"></div>
-        <p class="chart-source">Fuente: MEF – Portal de Datos Abiertos (Transferencias de fondos y asignaciones financieras). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
-      </article>
     </section>
 
     <!-- PESTAÑA 2: ¿EN QUÉ SE GASTA? -->
@@ -330,13 +350,6 @@
           <label for="ten-muni">Municipalidad</label>
           <select id="ten-muni"></select>
         </div>
-        <div class="control-group">
-          <label for="ten-moneda">Escala monetaria</label>
-          <select id="ten-moneda">
-            <option value="corriente">Soles corrientes</option>
-            <option value="constante">Soles constantes de 2025 (IPC Lima BCRP)</option>
-          </select>
-        </div>
         <div class="controls-spacer"></div>
         <button type="button" class="btn-secondary" id="btn-csv-tendencia">Descargar CSV</button>
       </div>
@@ -349,7 +362,7 @@
           <p class="chart-unit" id="ten-chart-montos-unit">Unidad: S/ millones. Los años sin registro SIAF (p. ej. distritos creados después de 2012) se muestran como huecos vacíos.</p>
         </div>
         <div id="chart-ten-montos" class="chart-box chart-medium"></div>
-        <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos) y BCRP (IPC Lima PN38705PM para soles constantes 2025). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos), en soles corrientes. Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
       </article>
 
       <div class="charts-grid two-col">
@@ -540,8 +553,8 @@
               <li><strong>Ejecución presupuestal (fuente primaria):</strong> MEF – Portal de Datos Abiertos, conjunto <em>Presupuesto y Ejecución de Gasto – Devengado Mensual</em> (actualización diaria para el año en curso; contraste exacto al centavo contra SIAF – Consulta Amigable).</li>
               <li><strong>Transferencias por concepto:</strong> MEF – Portal de Datos Abiertos, <em>Transferencias de fondos y asignaciones financieras</em> (2012–2026).</li>
               <li><strong>Población:</strong> INEI – <em>Población total proyectada al 30 de junio por departamento, provincia y distrito, 2018–2026</em> (para municipalidades distritales y provinciales) y <em>Boletín Especial N.° 25</em> (para totales departamentales y nacionales 2012–2026).</li>
-              <li><strong>Deflactor a soles constantes:</strong> BCRP – Índice de Precios al Consumidor de Lima Metropolitana (serie <code>PN38705PM</code>, promedio anual, base 2025 = 1,0000).</li>
-              <li><strong>Límites distritales:</strong> IDEP – capa oficial <em>Límite Distrital</em> (<code>FeatureServer/5</code>), simplificada preservando topología.</li>
+              <li><strong>Moneda:</strong> todos los montos se presentan en soles corrientes (sin deflactar).</li>
+              <li><strong>Límites distritales y departamentales:</strong> IDEP – capas oficiales <em>Límite Distrital</em> (<code>FeatureServer/5</code>) y <em>Límite Departamental</em> (<code>FeatureServer/3</code>, para el mapa del Perú de la pestaña Resumen), simplificadas.</li>
             </ul>
           </section>
 
@@ -570,6 +583,7 @@
             <ul>
               <li><strong>10 departamentos comparadores:</strong> Seleccionados como los 10 departamentos (excluidos Cusco e Ica) con mayor monto acumulado de transferencias acreditadas 2012–2025 de canon, regalías y FOCAM: <strong id="method-comparators-text">Áncash, Arequipa, Piura, Tacna, Moquegua, La Libertad, Cajamarca, Lima, Apurímac y Puno</strong>. Callao queda excluido porque casi todo su Rubro 18 proviene de la renta de aduanas.</li>
               <li><strong>Separación estricta por nivel de gobierno:</strong> Los Gobiernos Regionales se comparan solo contra Gobiernos Regionales (25 GR regulares; se excluye la Municipalidad Metropolitana de Lima, pliego 465 de régimen especial, y las Mancomunidades Regionales del sector 98). Las municipalidades se comparan solo contra municipalidades (se excluyen Mancomunidades Municipales <code>SEC_EJEC 35xxxx</code>).</li>
+              <li><strong>Pestaña Resumen – avance al mismo periodo:</strong> El avance del año en curso es el devengado acumulado a la fecha de corte entre el PIM vigente. Para años anteriores se toma el mismo periodo: devengado acumulado de enero al mes previo al de corte, más la fracción del devengado del mes de corte equivalente a los días transcurridos (prorrateo lineal, porque el MEF publica la ejecución por mes), entre el PIM final de ese año. El <strong>promedio nacional</strong> es el promedio simple del avance de los 25 Gobiernos Regionales en ese mismo periodo (cada GR pesa igual); la región de mayor y la de menor avance se eligen entre esos 25 GR, sin contar al GR seleccionado.</li>
               <li><strong>Promedio ponderado y mediana:</strong> El promedio nacional ponderado equivale a la suma del devengado dividida por la suma del PIM; la mediana nacional resume la distribución típica cuando existen gobiernos con presupuestos muy dispares.</li>
             </ul>
           </section>
@@ -605,7 +619,7 @@
       <div class="footer-brand">
         <strong>Desarrollado por la Unidad de Análisis Sociopolítico – Grupo Estrategia</strong>
         <span class="footer-sep">·</span>
-        <span>Solo datos públicos oficiales (MEF – SIAF, INEI, BCRP, IDEP)</span>
+        <span>Solo datos públicos oficiales (MEF – SIAF, INEI, IDEP)</span>
       </div>
       <div class="footer-links">
         <button type="button" class="link-btn" id="footer-method-link">Ver metodología y fuentes</button>

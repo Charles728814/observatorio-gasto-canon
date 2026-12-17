@@ -1,4 +1,4 @@
-# Metodología — Observatorio del gasto subnacional en regiones con canon
+# Metodología — Observatorio del gasto subnacional en regiones del Perú
 
 Documento técnico de la **Unidad de Análisis Sociopolítico – Grupo Estrategia**. Describe las fuentes oficiales, las definiciones presupuestales, la construcción del indicador de transferencias de canon, regalías y FOCAM, la selección de departamentos comparadores y las limitaciones de la serie 2012–2026.
 
@@ -24,7 +24,7 @@ Documento técnico de la **Unidad de Análisis Sociopolítico – Grupo Estrateg
   - *Promedio ponderado nacional de Gobiernos Regionales (25 GR):* dado que la Municipalidad Metropolitana de Lima (`PLIEGO 465`, régimen especial) se excluye del numerador, su población (`1501`) también se descuenta del denominador nacional (`poblacion_gr = población(Perú) − población(1501)`). La misma regla aplica al promedio ponderado de los 10 comparadores en nivel GR (Lima es comparador) y a `canon_regalias_focam_per_capita` / `pim_per_capita` del GR Lima.
   - *Agregado municipal de Lima (`MDEP_15`) y promedio nacional municipal:* sí incluyen en el numerador a las 43 municipalidades de Lima Metropolitana (171 municipalidades en Lima; ~1.892 en el país), por lo que mantienen la población departamental y nacional completa (`15` y `Perú`).
   - *Demás 24 Gobiernos Regionales (incluidos GR Cusco y GR Ica):* su jurisdicción coincide con todo el departamento, por lo que emplean la población departamental completa (2012–2026).
-- **Soles constantes de 2025:** montos corrientes multiplicados por `IPC_2025 / IPC_año`.
+- **Soles constantes de 2025:** montos corrientes multiplicados por `IPC_2025 / IPC_año`. Desde el 17-12-2026 el sitio no los muestra: todo se presenta en soles corrientes.
 
 ## 3. Rubro 18 frente a «Canon, regalías y FOCAM (transferencias)»
 En el SIAF-MEF, el **Rubro 18** tiene como denominación oficial **«Canon y sobrecanon, regalías, renta de aduanas y participaciones»**. En las cifras de ejecución del gasto, este rubro no distingue el origen específico del recurso: mezcla los distintos tipos de canon, regalías y FOCAM con la **renta de aduanas**, el **Plan de Incentivos Municipales**, el **FONCOR**, diversas participaciones y fondos especiales. Por ello, en el observatorio el Rubro 18 nunca se rotula como «canon» a secas.
@@ -73,6 +73,14 @@ Los **10 departamentos comparadores** se determinan automáticamente a partir de
 10. **Puno** (S/ 3.057,8 M)
 
 La Provincia Constitucional del **Callao** queda en el puesto 21 (S/ 184,0 M en canon pesquero), fuera de los comparadores, al excluirse los S/ 7.567,4 M acreditados por renta de aduanas en 2012–2025. El scraper periódico y las pruebas automatizadas (`tests/test_scraper.py`) verifican esta misma regla en cada actualización.
+
+## 4b. Pestaña 1 — Resumen: avance del GR al mismo periodo
+- **Datos:** `data/json/avance_gr_mensual.json`, generado por `scraper/build_json.py` desde `devengado_mensual.csv` (nivel `R`): devengado acumulado por mes y PIM anual de los 25 Gobiernos Regionales (sin MML ni mancomunidades).
+- **Año en curso:** devengado acumulado a la fecha de corte MEF ÷ PIM vigente.
+- **Años anteriores, mismo periodo:** el MEF publica la ejecución por mes, así que se toma el devengado acumulado de enero al mes previo al de corte, más la fracción del devengado del mes de corte equivalente a los días transcurridos (`día de corte / días del mes`, prorrateo lineal), dividido entre el PIM final de ese año. Ejemplo con corte al 16-12-2026: para 2025 se usa enero–noviembre de 2025 más 16/31 del devengado de diciembre de 2025.
+- **Promedio nacional:** promedio simple del avance de los 25 GR en el mismo año y periodo (cada GR pesa igual).
+- **Región de mayor y de menor avance:** se eligen entre los 25 GR en el mismo año y periodo, sin contar al GR seleccionado. Si el GR seleccionado es el primero (o el último), se muestra el segundo (o el penúltimo) y se indica en el rótulo.
+- **Mapa:** límites departamentales del IDEP (`FeatureServer/3`), generados con `scripts/build_geo_peru.py`. Por ahora solo se pueden seleccionar Cusco e Ica.
 
 ## 5. Ámbito, correspondencia y referencias nacionales
 - **Regiones focales:** GR Cusco (`PLIEGO 446`), GR Ica (`PLIEGO 449`) y sus **159 municipalidades** vigentes en 2026: **116 en Cusco** (13 provinciales y 103 distritales) y **43 en Ica** (5 provinciales y 38 distritales). La correspondencia completa entre códigos MEF (`PLIEGO`, `SEC_EJEC`, `EJECUTORA`) y ubigeo INEI se versiona en `data/processed/correspondencia_mef_ubigeo.csv`.

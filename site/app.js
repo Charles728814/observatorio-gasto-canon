@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Observatorio del gasto subnacional en regiones con canon – Grupo Estrategia
+   Observatorio del gasto subnacional en regiones del Perú – Grupo Estrategia
    Aplicación estática (sin CDN ni backend). Datos relativos en ./data/
    ========================================================================== */
 
@@ -353,7 +353,12 @@
       geo: {},
       proyectosIndex: null,
       proyectos: {},
+      avanceGr: null,
+      geoPeru: null,
     },
+    resSelectedDep: null,
+    resCmp: new Set(),
+    resMapClickBound: false,
     charts: {},
     territorySort: { key: "pim", dir: "desc" },
     territoryRows: [],
@@ -538,229 +543,194 @@
   }
 
   // --------------------------------------------------------------------------
-  // PESTAÑA 1: RESUMEN
+  // PESTAÑA 1: RESUMEN (mapa del Perú + avance del GR al mismo periodo)
   // --------------------------------------------------------------------------
-  function renderResumen() {
-    const anio = Number(document.getElementById("res-anio").value);
-    const moneda = document.getElementById("res-moneda").value;
-    const monedaTxt =
-      moneda === "constante" ? "soles constantes de 2025" : "soles corrientes";
+  const RES_REGIONES = { "08": "GR_446", "11": "GR_449" };
 
-    const cardsSpec = [
-      { gobId: "GR_446", title: "GR Cusco", tag: "Gobierno Regional", isIca: false, nivel: "R" },
-      { gobId: "MDEP_08", title: "Municipalidades de Cusco", tag: "Agregado municipal", isIca: false, nivel: "M_DEP" },
-      { gobId: "GR_449", title: "GR Ica", tag: "Gobierno Regional", isIca: true, nivel: "R" },
-      { gobId: "MDEP_11", title: "Municipalidades de Ica", tag: "Agregado municipal", isIca: true, nivel: "M_DEP" },
-    ];
-
-    const kpiContainer = document.getElementById("res-kpis");
-    kpiContainer.innerHTML = "";
-
-    const csvRows = [];
-    for (const spec of cardsSpec) {
-      const row = getAggRow(anio, spec.gobId);
-      const pim = getAmount(row, "pim", moneda);
-      const dev = getAmount(row, "devengado", moneda);
-      const av = row && isNum(row.avance_pct) ? Number(row.avance_pct) : null;
-      const canonTr = row && isNum(row.canon_regalias_focam_acreditado)
-        ? Number(row.canon_regalias_focam_acreditado)
-        : null;
-      const invPct = row && isNum(row.participacion_inversion_pct)
-        ? Number(row.participacion_inversion_pct)
-        : null;
-      const nMunis = row && isNum(row.num_municipalidades) ? Number(row.num_municipalidades) : null;
-      const medMuni = row && isNum(row.avance_mediana_muni_pct)
-        ? Number(row.avance_mediana_muni_pct)
-        : null;
-      const tagText = nMunis ? `${nMunis} municipalidades` : spec.tag;
-      const barW = av !== null ? Math.min(100, Math.max(0, av)) : 0;
-
-      const card = document.createElement("article");
-      card.className = `kpi-card${spec.isIca ? " kpi-ica" : ""}`;
-      card.innerHTML = `
-        <div class="kpi-head">
-          <h2 class="kpi-title">${escapeHtml(spec.title)}</h2>
-          <span class="kpi-tag">${escapeHtml(tagText)}</span>
-        </div>
-        <div class="kpi-main">
-          <span class="kpi-pct">${fmtPct(av, 1)}</span>
-          <span class="kpi-pct-label">${medMuni !== null ? `Mediana dist.: ${fmtPct(medMuni, 1)}` : `Avance ${anio}`}</span>
-        </div>
-        <div class="kpi-bar"><div class="kpi-bar-fill" style="width:${barW.toFixed(1)}%"></div></div>
-        <div class="kpi-metrics">
-          <div class="kpi-metric-item"><span>PIM (${moneda === "constante" ? "const. 2025" : "corriente"})</span><strong>${fmtSolesM(pim, 1)}</strong></div>
-          <div class="kpi-metric-item"><span>Devengado</span><strong>${fmtSolesM(dev, 1)}</strong></div>
-          <div class="kpi-metric-item"><span>Canon, regalías y FOCAM</span><strong>${fmtSolesM(canonTr, 1)}</strong></div>
-          <div class="kpi-metric-item"><span>Inversión (Gen. 2.6)</span><strong>${fmtPct(invPct, 1)}</strong></div>
-        </div>
-      `;
-      kpiContainer.appendChild(card);
-
-      csvRows.push([
-        anio,
-        spec.title,
-        spec.nivel === "R" ? "Gobierno Regional" : "Agregado municipal",
-        monedaTxt,
-        pim !== null ? pim.toFixed(2) : "",
-        dev !== null ? dev.toFixed(2) : "",
-        av !== null ? av.toFixed(2) : "",
-        medMuni !== null ? medMuni.toFixed(2) : "",
-        invPct !== null ? invPct.toFixed(2) : "",
-        canonTr !== null ? canonTr.toFixed(2) : "",
-      ]);
+  async function loadAvanceGr() {
+    if (!state.cache.avanceGr) {
+      state.cache.avanceGr = await fetchJson("data/json/avance_gr_mensual.json");
     }
-
-    // Gráficos 1A (GR) y 1B (Agregado municipal): Cusco, Ica + 10 comparadores + Nacional
-    renderResumenBar("chart-res-gr", "res-chart-gr-title", anio, "R", "Gobiernos Regionales");
-    renderResumenBar("chart-res-muni", "res-chart-muni-title", anio, "M_DEP", "Agregado municipal departamental");
-    renderResumenCanonBreakdown(anio);
-
-    // Guardar exportación CSV de Resumen
-    const btnCsv = document.getElementById("btn-csv-resumen");
-    btnCsv.onclick = () => {
-      downloadCsv(
-        `resumen_cusco_ica_${anio}.csv`,
-        [
-          "anio",
-          "gobierno",
-          "nivel",
-          "escala_monetaria",
-          "pim_soles",
-          "devengado_soles",
-          "avance_pct",
-          "mediana_municipal_pct",
-          "inversion_pct",
-          "canon_regalias_focam_acreditado_soles",
-        ],
-        csvRows
-      );
-    };
+    return state.cache.avanceGr;
   }
 
-  function renderResumenBar(domId, titleId, anio, nivel, nivelLabel) {
-    const titleEl = document.getElementById(titleId);
-    titleEl.textContent =
-      `Avance de ejecución presupuestal (% del PIM) — ${nivelLabel}, ${anio}`;
-
-    const compSet = new Set(["08", "11", ...getComparatorDepCodes()]);
-    const rows = state.resumenNacional.gobiernos_agregados
-      .filter(
-        (r) =>
-          Number(r.anio) === anio &&
-          r.nivel === nivel &&
-          !r.es_regimen_especial &&
-          compSet.has(String(r.dep_code).padStart(2, "0"))
-      )
-      .sort((a, b) => (Number(a.avance_pct) || -1) - (Number(b.avance_pct) || -1));
-
-    const promNac = getPromNacional(anio, nivel === "R" ? "R" : "M");
-    const avgNac = promNac && isNum(promNac.avance_ponderado_pct) ? Number(promNac.avance_ponderado_pct) : null;
-    const medNac = promNac && isNum(promNac.avance_mediana_pct) ? Number(promNac.avance_mediana_pct) : null;
-
-    // Actualizar subtítulo con cifras exactas de referencia nacional para evitar solapes sobre barras
-    const unitEl = titleEl.nextElementSibling;
-    if (unitEl) {
-      const refParts = [];
-      if (avgNac !== null) refParts.push(`Promedio nacional (línea discontinua): ${fmtPct(avgNac, 1)}`);
-      if (medNac !== null) refParts.push(`Mediana nacional (línea punteada): ${fmtPct(medNac, 1)}`);
-      unitEl.textContent = `Unidad: % del PIM. Rojo: Cusco e Ica; gris: 10 comparadores. ${refParts.join(" · ")}.`;
+  async function loadGeoPeru() {
+    if (!state.cache.geoPeru) {
+      const gj = await fetchJson("data/geo/peru_departamentos.geojson");
+      echarts.registerMap("mapa_peru", gj);
+      state.cache.geoPeru = gj;
     }
+    return state.cache.geoPeru;
+  }
 
-    const labels = rows.map((r) => depLabel(r.dep_code, r.departamento));
-    const data = rows.map((r) => {
-      const code = String(r.dep_code).padStart(2, "0");
-      const color = code === "08" ? COLORS.red : code === "11" ? COLORS.redDark : COLORS.grayBar;
+  function daysInMonth(anio, mes) {
+    return new Date(Number(anio), Number(mes), 0).getDate();
+  }
+
+  // Periodo de comparación: el año en curso llega a la fecha de corte; para años
+  // anteriores se toma enero hasta el mes previo al de corte más la fracción de
+  // días del mes de corte (prorrateo lineal del devengado de ese mes).
+  function getResPeriodo(anio) {
+    const meta = state.resumenNacional.metadata || {};
+    const curYear = Number(meta.anio_en_curso || anio);
+    const corte = String(meta.fecha_corte_ultimo_anio || `${curYear}-12-31`);
+    const [, mm, dd] = corte.split("-").map(Number);
+    const isCurrent = Number(anio) === curYear;
+    const diasMes = daysInMonth(anio, mm);
+    const dia = Math.min(dd, diasMes);
+    const fecha = `${String(dia).padStart(2, "0")}-${String(mm).padStart(2, "0")}-${anio}`;
+    let texto;
+    if (isCurrent) {
+      texto = `Avance acumulado al ${fecha} (fecha de corte MEF)`;
+    } else if (dia >= diasMes) {
+      texto = `Avance acumulado al ${fecha}, el mismo periodo del corte de ${curYear}`;
+    } else {
+      const mesPrev = mm > 1 ? `enero–${MESES_LARGOS[mm - 2]} completos y ` : "";
+      texto =
+        `Avance acumulado al ${fecha}, el mismo periodo del corte de ${curYear} ` +
+        `(${mesPrev}${dia} de ${diasMes} días de ${MESES_LARGOS[mm - 1]}, prorrateados)`;
+    }
+    return { mes: mm, dia, diasMes, isCurrent, fecha, texto, curYear };
+  }
+
+  function avanceAlPeriodo(data, gobId, anio, periodo) {
+    const serie = ((data.series || {})[gobId] || {})[String(anio)];
+    const pim = ((data.pim || {})[gobId] || {})[String(anio)];
+    if (!serie || !isNum(pim) || Number(pim) <= 0) return null;
+    const m = periodo.mes;
+    let dev;
+    if (periodo.isCurrent || periodo.dia >= periodo.diasMes) {
+      dev = Number(serie[m - 1]) || 0;
+    } else {
+      const prev = m > 1 ? Number(serie[m - 2]) || 0 : 0;
+      const actual = Number(serie[m - 1]) || 0;
+      dev = prev + (actual - prev) * (periodo.dia / periodo.diasMes);
+    }
+    return { gobId, pim: Number(pim), dev, avance: (dev / Number(pim)) * 100 };
+  }
+
+  function grLabel(data, gobId) {
+    const dep = (data.dep_code || {})[gobId];
+    return `GR ${depLabel(dep, gobId)}`;
+  }
+
+  async function renderResumenMap() {
+    await loadGeoPeru();
+    const sel = state.resSelectedDep;
+    const data = Object.keys(DEP_LABELS).map((code) => {
+      const activa = Boolean(RES_REGIONES[code]);
+      const elegida = code === sel;
       return {
-        value: isNum(r.avance_pct) ? Number(r.avance_pct) : null,
-        itemStyle: { color, borderRadius: [0, 3, 3, 0] },
-        raw: r,
+        name: code,
+        value: activa ? 1 : 0,
+        itemStyle: {
+          areaColor: elegida ? COLORS.redDark : activa ? COLORS.red : "#E4E7EB",
+          borderColor: "#FFFFFF",
+          borderWidth: elegida ? 1.6 : 0.8,
+        },
+        emphasis: activa
+          ? { itemStyle: { areaColor: COLORS.redDark }, label: { show: false } }
+          : { disabled: true },
+        label: {
+          show: activa,
+          formatter: depLabel(code),
+          color: "#FFFFFF",
+          fontWeight: 700,
+          fontSize: 12,
+        },
       };
     });
-
-    const markLines = [];
-    if (avgNac !== null) {
-      markLines.push({
-        xAxis: avgNac,
-        name: "Promedio nacional",
-        lineStyle: { color: COLORS.ink, type: "dashed", width: 1.8 },
-        label: {
-          show: true,
-          position: "end",
-          distance: 4,
-          formatter: `Prom. nac. ${fmtNum(avgNac, 1)} %`,
-          color: COLORS.ink,
-          fontSize: 10.5,
-          fontWeight: 600,
-        },
-      });
-    }
-    if (medNac !== null) {
-      markLines.push({
-        xAxis: medNac,
-        name: "Mediana nacional",
-        lineStyle: { color: COLORS.muted, type: "dotted", width: 1.6 },
-        label: { show: false },
-      });
-    }
-
-    const chart = getChart(domId);
+    const chart = getChart("chart-res-map");
     chart.setOption(
       {
-        animationDuration: 350,
-        grid: { left: 10, right: 54, top: 28, bottom: 26, containLabel: true },
+        animation: false,
         tooltip: {
-          trigger: "axis",
-          axisPointer: { type: "shadow" },
-          formatter: (params) => {
-            const p = params[0];
-            if (!p || !p.data || !p.data.raw) return "";
-            const r = p.data.raw;
-            return [
-              `<strong>${escapeHtml(depLabel(r.dep_code, r.departamento))} (${anio})</strong>`,
-              `Avance: <strong>${fmtPct(r.avance_pct, 2)}</strong>`,
-              `PIM: ${fmtSolesExact(r.pim)} (${fmtSolesM(r.pim, 1)})`,
-              `Devengado: ${fmtSolesExact(r.devengado)} (${fmtSolesM(r.devengado, 1)})`,
-              `Inversión (Gen. 2.6): ${fmtPct(r.participacion_inversion_pct, 1)}`,
-              `Canon, regalías y FOCAM: ${fmtSolesM(r.canon_regalias_focam_acreditado, 1)}`,
-            ].join("<br/>");
-          },
-        },
-        xAxis: {
-          type: "value",
-          min: 0,
-          max: 100,
-          splitNumber: window.innerWidth < 520 ? 4 : 5,
-          axisLabel: { formatter: (v) => `${v} %`, color: COLORS.muted, fontSize: 11 },
-          splitLine: { lineStyle: { color: "#EEF0F3" } },
-        },
-        yAxis: {
-          type: "category",
-          data: labels,
-          axisLine: { lineStyle: { color: "#D5DAE0" } },
-          axisLabel: {
-            color: COLORS.ink,
-            fontSize: 11.5,
-            formatter: (name) => (name === "Cusco" || name === "Ica" ? `{focal|${name}}` : name),
-            rich: { focal: { fontWeight: 700, color: COLORS.redDark } },
-          },
+          trigger: "item",
+          formatter: (p) =>
+            RES_REGIONES[p.name]
+              ? `<strong>${escapeHtml(depLabel(p.name))}</strong><br/>Clic para ver el avance del GR`
+              : `${escapeHtml(depLabel(p.name))}<br/><span style="color:${COLORS.muted}">Aún no disponible</span>`,
         },
         series: [
           {
-            type: "bar",
-            barMaxWidth: 20,
+            type: "map",
+            map: "mapa_peru",
+            roam: false,
+            selectedMode: false,
+            layoutCenter: ["50%", "50%"],
+            layoutSize: "96%",
+            aspectScale: 1,
             data,
-            label: {
-              show: true,
-              position: "right",
-              fontSize: 11,
-              color: COLORS.ink,
-              formatter: (p) => (isNum(p.value) ? `${fmtNum(p.value, 1)} %` : "Sin dato"),
-            },
-            markLine: {
-              symbol: ["none", "none"],
-              silent: true,
-              data: markLines,
-            },
+          },
+        ],
+      },
+      true
+    );
+    if (!state.resMapClickBound) {
+      chart.on("click", (p) => {
+        if (p && RES_REGIONES[p.name]) selectResumenRegion(p.name);
+      });
+      state.resMapClickBound = true;
+    }
+  }
+
+  function selectResumenRegion(depCode) {
+    state.resSelectedDep = depCode;
+    for (const chip of document.querySelectorAll(".region-chip")) {
+      const on = chip.dataset.dep === depCode;
+      chip.classList.toggle("active", on);
+      chip.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    document.getElementById("res-placeholder").classList.add("hidden");
+    document.getElementById("res-content").classList.remove("hidden");
+    renderResumen().then(() => {
+      // En pantallas angostas el mapa va arriba: llevar la vista al detalle
+      if (window.innerWidth <= 960) {
+        document.getElementById("res-content").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  }
+
+  function renderDonut(domId, avance, color, centerTitle, size) {
+    const chart = getChart(domId);
+    const av = isNum(avance) ? Number(avance) : null;
+    const ejec = av === null ? 0 : Math.max(0, Math.min(100, av));
+    const big = size === "main";
+    chart.setOption(
+      {
+        animationDuration: 400,
+        tooltip: {
+          trigger: "item",
+          formatter: (p) => `${escapeHtml(p.name)}: <strong>${fmtPct(p.data.pct, 1)}</strong> del PIM`,
+        },
+        title: {
+          text: av === null ? "Sin dato" : `${fmtNum(av, 1)} %`,
+          subtext: centerTitle,
+          left: "center",
+          top: "center",
+          itemGap: 2,
+          textStyle: { fontSize: big ? 30 : 19, fontWeight: 800, color: COLORS.ink },
+          subtextStyle: { fontSize: big ? 12 : 10.5, color: COLORS.muted },
+        },
+        series: [
+          {
+            type: "pie",
+            radius: big ? ["62%", "84%"] : ["60%", "82%"],
+            center: ["50%", "50%"],
+            startAngle: 90,
+            avoidLabelOverlap: false,
+            label: { show: false },
+            labelLine: { show: false },
+            emphasis: { scale: false },
+            data: [
+              { name: "Ejecutado (devengado)", value: ejec, pct: av, itemStyle: { color } },
+              {
+                name: "Por ejecutar",
+                value: 100 - ejec,
+                pct: av === null ? null : Math.max(0, 100 - av),
+                itemStyle: { color: COLORS.grayLight },
+              },
+            ],
           },
         ],
       },
@@ -768,104 +738,114 @@
     );
   }
 
-  function renderResumenCanonBreakdown(anio) {
-    document.getElementById("res-chart-canon-title").textContent =
-      `Canon, regalías y FOCAM (transferencias acreditadas) por concepto — Cusco e Ica, ${anio}`;
+  async function renderResumen() {
+    await renderResumenMap();
+    const depCode = state.resSelectedDep;
+    if (!depCode) return;
 
-    const rows = (state.resumenNacional.transferencias_canon_focal_anual || []).filter(
-      (r) => Number(r.anio) === anio
-    );
+    const data = await loadAvanceGr();
+    const anio = Number(document.getElementById("res-anio").value);
+    const periodo = getResPeriodo(anio);
+    const gobId = RES_REGIONES[depCode];
 
-    const isMobile = window.innerWidth < 520;
-    const categories = [
-      { key: "08_R", label: "GR Cusco" },
-      { key: "08_M", label: isMobile ? "Muni. Cusco" : "Municipalidades de Cusco" },
-      { key: "11_R", label: "GR Ica" },
-      { key: "11_M", label: isMobile ? "Muni. Ica" : "Municipalidades de Ica" },
-    ];
+    const todos = Object.keys(data.series || {})
+      .map((g) => avanceAlPeriodo(data, g, anio, periodo))
+      .filter((r) => r !== null)
+      .sort((a, b) => b.avance - a.avance);
+    const propio = todos.find((r) => r.gobId === gobId) || null;
+    const puesto = propio ? todos.indexOf(propio) + 1 : null;
+    const otros = todos.filter((r) => r.gobId !== gobId);
+    const maxR = otros.length ? otros[0] : null;
+    const minR = otros.length ? otros[otros.length - 1] : null;
+    const promNac = todos.length
+      ? todos.reduce((s, r) => s + r.avance, 0) / todos.length
+      : null;
 
-    // Agrupar por concepto_nombre exacto
-    const conceptTotals = new Map();
-    const matrix = new Map();
-    for (const r of rows) {
-      const catKey = `${String(r.dep_code).padStart(2, "0")}_${r.nivel}`;
-      const cname = r.concepto_nombre;
-      const val = Number(r.monto_acreditado) || 0;
-      if (val <= 0) continue;
-      conceptTotals.set(cname, (conceptTotals.get(cname) || 0) + val);
-      const mKey = `${cname}||${catKey}`;
-      matrix.set(mKey, (matrix.get(mKey) || 0) + val);
+    document.getElementById("res-title").textContent =
+      `Gobierno Regional de ${depLabel(depCode)} — avance de ejecución presupuestal, ${anio}`;
+    document.getElementById("res-period").textContent =
+      `${periodo.texto}. Unidad: % del PIM, en soles corrientes.`;
+
+    renderDonut("chart-res-donut-main", propio ? propio.avance : null, COLORS.red, `ejecutado del PIM ${anio}`, "main");
+
+    document.getElementById("res-facts").innerHTML = propio
+      ? `
+        <div class="fact-item"><span>PIM ${anio}</span><strong>${escapeHtml(fmtSolesM(propio.pim, 1))}</strong></div>
+        <div class="fact-item"><span>Devengado al ${escapeHtml(periodo.fecha)}</span><strong>${escapeHtml(fmtSolesM(propio.dev, 1))}</strong></div>
+        <div class="fact-item"><span>Por ejecutar</span><strong>${escapeHtml(fmtSolesM(Math.max(0, propio.pim - propio.dev), 1))}</strong></div>
+        <div class="fact-item"><span>Puesto entre los ${todos.length} GR</span><strong>${puesto}.º</strong></div>`
+      : `<p class="sin-dato">Sin dato para ${anio}.</p>`;
+
+    // Comparaciones (mismo año y mismo periodo)
+    const topDelPais = propio && puesto === 1;
+    const ultimoDelPais = propio && puesto === todos.length;
+    const cmpSpec = {
+      nac: {
+        avance: promNac,
+        color: COLORS.ink,
+        center: "promedio nacional",
+        caption: `Promedio simple de los ${todos.length} GR`,
+      },
+      max: {
+        avance: maxR ? maxR.avance : null,
+        color: COLORS.grayPrev,
+        center: maxR ? grLabel(data, maxR.gobId) : "",
+        caption: maxR
+          ? `${topDelPais ? "Segundo mayor avance (el GR seleccionado es el primero)" : "Mayor avance del país"}: ${grLabel(data, maxR.gobId)}`
+          : "Sin dato",
+      },
+      min: {
+        avance: minR ? minR.avance : null,
+        color: COLORS.grayBar,
+        center: minR ? grLabel(data, minR.gobId) : "",
+        caption: minR
+          ? `${ultimoDelPais ? "Penúltimo avance (el GR seleccionado es el último)" : "Menor avance del país"}: ${grLabel(data, minR.gobId)}`
+          : "Sin dato",
+      },
+    };
+    let activos = 0;
+    for (const key of Object.keys(cmpSpec)) {
+      const on = state.resCmp.has(key);
+      const card = document.querySelector(`[data-cmp-card="${key}"]`);
+      card.classList.toggle("hidden", !on);
+      const btn = document.querySelector(`.toggle-btn[data-cmp="${key}"]`);
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      if (!on) continue;
+      activos += 1;
+      const spec = cmpSpec[key];
+      renderDonut(`chart-res-donut-${key}`, spec.avance, spec.color, spec.center, "cmp");
+      const diff = propio && isNum(spec.avance) ? propio.avance - spec.avance : null;
+      const diffTxt = diff === null
+        ? ""
+        : ` · ${grLabel(data, gobId)}: ${diff >= 0 ? "+" : "−"}${fmtNum(Math.abs(diff), 1)} p. p.`;
+      document.getElementById(`res-cap-${key}`).textContent = `${spec.caption}${diffTxt}`;
     }
+    document.getElementById("res-cmp-grid").classList.toggle("hidden", activos === 0);
+    document.getElementById("res-note").textContent =
+      "Las comparaciones usan el mismo año y el mismo periodo. " +
+      (periodo.isCurrent
+        ? "El PIM es el vigente a la fecha de corte."
+        : "El PIM de años cerrados es el PIM final del año.");
+    setTimeout(resizeVisibleCharts, 30);
 
-    const concepts = [...conceptTotals.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map((e) => e[0]);
-
-    const fallbackColors = ["#4B5563", "#6B7280", "#9CA3AF", "#B8C0CA", "#D1D5DB"];
-    const series = concepts.map((cname, idx) => ({
-      name: cname,
-      type: "bar",
-      stack: "total",
-      barMaxWidth: 32,
-      itemStyle: {
-        color: COLORS.conceptPalette[cname] || fallbackColors[idx % fallbackColors.length],
-      },
-      data: categories.map((cat) => {
-        const v = matrix.get(`${cname}||${cat.key}`) || 0;
-        return Number((v / 1e6).toFixed(4));
-      }),
-    }));
-
-    const chart = getChart("chart-res-canon");
-    chart.setOption(
-      {
-        animationDuration: 350,
-        legend: {
-          top: 0,
-          type: "scroll",
-          textStyle: { fontSize: 11.5, color: COLORS.ink },
-        },
-        grid: { left: 10, right: 20, top: 38, bottom: 42, containLabel: true },
-        tooltip: {
-          trigger: "axis",
-          axisPointer: { type: "shadow" },
-          formatter: (params) => {
-            if (!params || !params.length) return "";
-            const title = params[0].axisValue;
-            let total = 0;
-            const lines = [`<strong>${escapeHtml(title)} (${anio})</strong>`];
-            for (const p of params) {
-              const soles = (Number(p.value) || 0) * 1e6;
-              if (soles <= 0) continue;
-              total += soles;
-              lines.push(
-                `${p.marker}${escapeHtml(p.seriesName)}: <strong>${fmtSolesM(soles, 2)}</strong> (${fmtSolesExact(soles)})`
-              );
-            }
-            lines.push(`<strong>Total Canon, regalías y FOCAM: ${fmtSolesM(total, 2)}</strong>`);
-            return lines.join("<br/>");
-          },
-        },
-        xAxis: {
-          type: "value",
-          name: "S/ millones",
-          nameLocation: "middle",
-          nameGap: 25,
-          splitNumber: isMobile ? 4 : 6,
-          nameTextStyle: { color: COLORS.muted, fontSize: 11 },
-          axisLabel: { formatter: (v) => fmtNum(v, 0), color: COLORS.muted, fontSize: 11 },
-          splitLine: { lineStyle: { color: "#EEF0F3" } },
-        },
-        yAxis: {
-          type: "category",
-          data: categories.map((c) => c.label),
-          axisLine: { lineStyle: { color: "#D5DAE0" } },
-          axisLabel: { color: COLORS.ink, fontSize: 12, fontWeight: 600 },
-        },
-        series,
-      },
-      true
-    );
+    document.getElementById("btn-csv-resumen").onclick = () => {
+      const rows = todos.map((r, i) => [
+        anio,
+        periodo.fecha,
+        grLabel(data, r.gobId),
+        i + 1,
+        r.pim.toFixed(2),
+        r.dev.toFixed(2),
+        r.avance.toFixed(2),
+      ]);
+      rows.push([anio, periodo.fecha, `Promedio simple de ${todos.length} GR`, "", "", "", isNum(promNac) ? promNac.toFixed(2) : ""]);
+      downloadCsv(
+        `avance_gr_${anio}_al_${periodo.fecha}.csv`,
+        ["anio", "fecha_periodo", "gobierno_regional", "puesto", "pim_soles", "devengado_al_periodo_soles", "avance_pct"],
+        rows
+      );
+    };
   }
 
   // --------------------------------------------------------------------------
@@ -2240,7 +2220,7 @@
 
   async function renderTendencia() {
     const ambito = document.getElementById("ten-ambito").value;
-    const moneda = document.getElementById("ten-moneda").value;
+    const moneda = "corriente"; // todo el sitio en soles corrientes
     const muniGroup = document.getElementById("ten-muni-group");
     const years = state.resumenNacional.metadata.anios_disponibles.map(Number);
     const currentYear = Number(state.resumenNacional.metadata.anio_en_curso);
@@ -3463,7 +3443,7 @@
     }
 
     try {
-      if (tabId === "resumen") renderResumen();
+      if (tabId === "resumen") await renderResumen();
       else if (tabId === "gasto") await renderGasto();
       else if (tabId === "territorio") await renderTerritorio();
       else if (tabId === "comparacion") renderComparacion();
@@ -3526,7 +3506,17 @@
 
       // Eventos Pestaña 1
       document.getElementById("res-anio").addEventListener("change", renderResumen);
-      document.getElementById("res-moneda").addEventListener("change", renderResumen);
+      for (const chip of document.querySelectorAll(".region-chip")) {
+        chip.addEventListener("click", () => selectResumenRegion(chip.dataset.dep));
+      }
+      for (const btn of document.querySelectorAll(".toggle-btn[data-cmp]")) {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.cmp;
+          if (state.resCmp.has(key)) state.resCmp.delete(key);
+          else state.resCmp.add(key);
+          renderResumen();
+        });
+      }
 
       // Eventos Pestaña 2
       document.getElementById("gas-region").addEventListener("change", (e) => {
@@ -3571,7 +3561,6 @@
       // Eventos Pestaña 5
       document.getElementById("ten-ambito").addEventListener("change", renderTendencia);
       document.getElementById("ten-muni").addEventListener("change", renderTendencia);
-      document.getElementById("ten-moneda").addEventListener("change", renderTendencia);
 
       // Eventos Pestaña 6 (Proyectos)
       document.getElementById("proy-region").addEventListener("change", (e) => {
@@ -3656,7 +3645,7 @@
       }
 
       // Render inicial: Pestaña 1 (Resumen)
-      renderResumen();
+      await renderResumen();
     } catch (err) {
       console.error(err);
       showGlobalError(
