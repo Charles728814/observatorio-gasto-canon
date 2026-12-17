@@ -979,24 +979,6 @@ body {
   margin: 8px 0 4px;
 }
 
-.res-toggles {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ge-border);
-}
-
-.res-toggles-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ge-muted);
-  margin-right: 2px;
-}
-
-.toggle-btn,
 .region-chip {
   font: inherit;
   font-size: 12.5px;
@@ -1008,15 +990,8 @@ body {
   cursor: pointer;
 }
 
-.toggle-btn:hover,
 .region-chip:hover {
   border-color: var(--ge-red);
-}
-
-.toggle-btn.active {
-  background: var(--ge-ink);
-  border-color: var(--ge-ink);
-  color: #FFFFFF;
 }
 
 .region-chip.active {
@@ -1025,7 +1000,6 @@ body {
   color: #FFFFFF;
 }
 
-.toggle-btn:focus-visible,
 .region-chip:focus-visible {
   outline: 2px solid var(--ge-red);
   outline-offset: 2px;
@@ -1068,13 +1042,20 @@ body {
   font-size: 17px;
 }
 
-.res-cmp-card {
-  margin-top: 8px;
+.res-rank-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ge-border);
 }
 
-.chart-box.res-cmp-box {
-  height: 300px;
-  min-height: 0;
+.res-subtitle {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.chart-box.res-rank-box {
+  height: 560px;
 }
 
 .res-foot {
@@ -1088,6 +1069,13 @@ body {
 
 .chart-box.res-map-box {
   height: 540px;
+}
+
+@media (min-width: 961px) {
+  .res-map-card {
+    position: sticky;
+    top: 112px;
+  }
 }
 
 .res-region-chips {
