@@ -579,18 +579,7 @@
     const diasMes = daysInMonth(anio, mm);
     const dia = Math.min(dd, diasMes);
     const fecha = `${String(dia).padStart(2, "0")}-${String(mm).padStart(2, "0")}-${anio}`;
-    let texto;
-    if (isCurrent) {
-      texto = `Avance acumulado al ${fecha} (fecha de corte MEF)`;
-    } else if (dia >= diasMes) {
-      texto = `Avance acumulado al ${fecha}, el mismo periodo del corte de ${curYear}`;
-    } else {
-      const mesPrev = mm > 1 ? `enero–${MESES_LARGOS[mm - 2]} completos y ` : "";
-      texto =
-        `Avance acumulado al ${fecha}, el mismo periodo del corte de ${curYear} ` +
-        `(${mesPrev}${dia} de ${diasMes} días de ${MESES_LARGOS[mm - 1]}, prorrateados)`;
-    }
-    return { mes: mm, dia, diasMes, isCurrent, fecha, texto, curYear };
+    return { mes: mm, dia, diasMes, isCurrent, fecha, curYear };
   }
 
   function avanceAlPeriodo(data, gobId, anio, periodo) {
@@ -741,31 +730,14 @@
   // Dos barras (GR elegido frente a la referencia). El tramo de la barra más alta
   // que sobresale de la más baja se dibuja rayado: es la diferencia en p. p.
   function renderResumenCmpBars(grNombre, avGr, ref, anio, periodo) {
-    const badge = document.getElementById("res-cmp-diff");
-    const caption = document.getElementById("res-cmp-caption");
     const refNombre = ref.nombre;
-    caption.textContent = `${grNombre} frente a ${refNombre} (${ref.detalle}), ${anio}, al ${periodo.fecha}.`;
+    document.getElementById("res-unit-cmp").textContent =
+      `Unidad: % del PIM ${anio}, al ${periodo.fecha}. Diferencia en puntos porcentuales (p. p.).`;
     if (!isNum(avGr) || !isNum(ref.avance)) {
-      badge.textContent = "Sin dato para comparar";
-      badge.className = "cmp-diff";
       renderEmptyChart("chart-res-cmp", "Sin dato para comparar");
       return;
     }
     const diff = avGr - ref.avance;
-    const absTxt = `${fmtNum(Math.abs(diff), 1)} p. p.`;
-    const rel = ref.avance !== 0 ? (diff / ref.avance) * 100 : null;
-    if (Math.abs(diff) < 0.05) {
-      badge.innerHTML = `<strong>Sin diferencia</strong>: ${escapeHtml(grNombre)} y ${escapeHtml(refNombre)} tienen el mismo avance.`;
-      badge.className = "cmp-diff";
-    } else {
-      const arriba = diff > 0;
-      badge.innerHTML =
-        `<strong>${arriba ? "+" : "−"}${escapeHtml(absTxt)}</strong> ` +
-        `${escapeHtml(grNombre)} está ${escapeHtml(absTxt)} ${arriba ? "por encima" : "por debajo"} ${escapeHtml(ref.de)}` +
-        (isNum(rel) ? ` (${arriba ? "+" : "−"}${fmtNum(Math.abs(rel), 1)} % en términos relativos)` : "") + ".";
-      badge.className = `cmp-diff ${arriba ? "cmp-up" : "cmp-down"}`;
-    }
-
     const vals = [avGr, ref.avance];
     const colors = [COLORS.red, COLORS.grayPrev];
     const low = Math.min(...vals);
@@ -784,7 +756,8 @@
           axisPointer: { type: "shadow" },
           formatter: (params) => {
             const i = params[0].dataIndex;
-            return `<strong>${escapeHtml(cats[i])}</strong><br/>Avance: <strong>${fmtPct(vals[i], 1)}</strong> del PIM`;
+            const extra = i === 1 ? `<br/><span style="color:${COLORS.muted}">${escapeHtml(ref.detalle)}</span>` : "";
+            return `<strong>${escapeHtml(cats[i])}</strong><br/>Avance: <strong>${fmtPct(vals[i], 1)}</strong> del PIM${extra}`;
           },
         },
         xAxis: {
@@ -902,11 +875,11 @@
       : null;
 
     document.getElementById("res-title").textContent =
-      `Gobierno Regional de ${depLabel(depCode)} — avance de ejecución presupuestal, ${anio}`;
-    document.getElementById("res-period").textContent =
-      `${periodo.texto}. Unidad: % del PIM, en soles corrientes.`;
+      `Gobierno Regional de ${depLabel(depCode)}: avance de ejecución presupuestal`;
+    document.getElementById("res-unit-donut").textContent =
+      `Unidad: % del PIM ${anio}, al ${periodo.fecha}; montos en soles corrientes.`;
 
-    renderDonut("chart-res-donut-main", propio ? propio.avance : null, COLORS.red, `ejecutado del PIM ${anio}`, "main");
+    renderDonut("chart-res-donut-main", propio ? propio.avance : null, COLORS.red, "del PIM", "main");
 
     document.getElementById("res-facts").innerHTML = propio
       ? `
@@ -953,11 +926,6 @@
     if (state.resCmp) {
       renderResumenCmpBars(grLabel(data, gobId), propio ? propio.avance : null, cmpSpec[state.resCmp], anio, periodo);
     }
-    document.getElementById("res-note").textContent =
-      "Las comparaciones usan el mismo año y el mismo periodo. " +
-      (periodo.isCurrent
-        ? "El PIM es el vigente a la fecha de corte."
-        : "El PIM de años cerrados es el PIM final del año.");
     setTimeout(resizeVisibleCharts, 30);
 
     document.getElementById("btn-csv-resumen").onclick = () => {

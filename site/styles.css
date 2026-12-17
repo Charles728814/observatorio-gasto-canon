@@ -974,12 +974,9 @@ body {
   margin: 0;
 }
 
-.res-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px 16px;
-  margin: 10px 0 6px;
+.res-year {
+  max-width: 160px;
+  margin: 8px 0 4px;
 }
 
 .res-toggles {
@@ -987,6 +984,9 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ge-border);
 }
 
 .res-toggles-label {
@@ -1069,39 +1069,12 @@ body {
 }
 
 .res-cmp-card {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--ge-border);
+  margin-top: 8px;
 }
 
 .chart-box.res-cmp-box {
   height: 300px;
   min-height: 0;
-}
-
-.cmp-diff {
-  margin: 0 0 6px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--ge-gray-light);
-  font-size: 13px;
-}
-
-.cmp-diff strong {
-  font-size: 17px;
-  margin-right: 4px;
-}
-
-.cmp-diff.cmp-up {
-  background: var(--ge-red-soft);
-}
-
-.cmp-diff.cmp-up strong {
-  color: var(--ge-red-dark);
-}
-
-.cmp-diff.cmp-down strong {
-  color: var(--ge-ink);
 }
 
 .res-foot {

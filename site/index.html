@@ -51,46 +51,41 @@
           <div id="res-content" class="hidden">
             <div class="chart-header">
               <h2 id="res-title">Gobierno Regional</h2>
-              <p class="chart-unit" id="res-period"></p>
             </div>
 
-            <div class="res-controls">
-              <div class="control-group">
-                <label for="res-anio">Año</label>
-                <select id="res-anio"></select>
-              </div>
-              <div class="res-toggles" role="group" aria-label="Comparar con (una a la vez)">
-                <span class="res-toggles-label">Comparar con</span>
-                <button type="button" class="toggle-btn" data-cmp="nac" aria-pressed="false">Promedio nacional</button>
-                <button type="button" class="toggle-btn" data-cmp="max" aria-pressed="false">Región con mayor avance</button>
-                <button type="button" class="toggle-btn" data-cmp="min" aria-pressed="false">Región con menor avance</button>
-              </div>
+            <div class="control-group res-year">
+              <label for="res-anio">Año</label>
+              <select id="res-anio"></select>
             </div>
 
             <div class="donut-main-wrap">
               <div id="chart-res-donut-main" class="donut-box donut-box-main" role="img" aria-label="Avance de ejecución del Gobierno Regional seleccionado"></div>
               <div class="donut-facts" id="res-facts"></div>
             </div>
+            <p class="chart-unit" id="res-unit-donut"></p>
+
+            <div class="res-toggles" role="group" aria-label="Comparar con (una a la vez)">
+              <span class="res-toggles-label">Comparar con</span>
+              <button type="button" class="toggle-btn" data-cmp="nac" aria-pressed="false">Promedio nacional</button>
+              <button type="button" class="toggle-btn" data-cmp="max" aria-pressed="false">Región con mayor avance</button>
+              <button type="button" class="toggle-btn" data-cmp="min" aria-pressed="false">Región con menor avance</button>
+            </div>
 
             <div class="res-cmp-card hidden" id="res-cmp-card">
-              <p class="cmp-diff" id="res-cmp-diff" aria-live="polite"></p>
               <div id="chart-res-cmp" class="chart-box res-cmp-box"></div>
-              <p class="chart-unit" id="res-cmp-caption"></p>
-              <p class="chart-unit">Unidad: % del PIM. El tramo rayado es la diferencia entre las dos barras, en puntos porcentuales (p. p.).</p>
+              <p class="chart-unit" id="res-unit-cmp"></p>
             </div>
 
             <div class="res-foot">
-              <p class="chart-unit" id="res-note"></p>
+              <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
               <button type="button" class="btn-secondary" id="btn-csv-resumen">Descargar CSV (25 GR)</button>
             </div>
-            <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
           </div>
         </article>
 
         <article class="chart-card res-map-card">
           <div class="chart-header">
             <h2>Mapa del Perú por departamento</h2>
-            <p class="chart-unit">En rojo, las regiones disponibles: haga clic para ver el detalle.</p>
           </div>
           <div id="chart-res-map" class="chart-box res-map-box"></div>
           <div class="res-region-chips" role="group" aria-label="Elegir región">
