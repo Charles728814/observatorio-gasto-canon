@@ -94,6 +94,7 @@ La Provincia Constitucional del **Callao** queda en el puesto 21 (S/ 184,0 M en 
 ## 4d. Pestaña 2 — Tendencia: diferencia mensual frente a los cuatro años anteriores
 - Para cada mes cerrado del año en curso: avance acumulado (% del PIM anual) menos el promedio simple del avance acumulado de los cuatro años anteriores en el mismo mes, en puntos porcentuales.
 - El eje vertical va como mínimo de 0 a 10 p. p. (y hasta −5 p. p. si hay valores negativos), para no exagerar diferencias pequeñas.
+- **Promedio nacional en Tendencia:** la línea discontinua del gráfico de avance anual es el promedio simple del mismo nivel (`avance_promedio_simple_pct`; en GR, los 25 GR con el mismo peso), igual que en el Resumen. El promedio ponderado (`Σ Devengado / Σ PIM`) se mantiene en la pestaña Comparación.
 
 ## 5. Ámbito, correspondencia y referencias nacionales
 - **Regiones focales:** GR Cusco (`PLIEGO 446`), GR Ica (`PLIEGO 449`) y sus **159 municipalidades** vigentes en 2026: **116 en Cusco** (13 provinciales y 103 distritales) y **43 en Ica** (5 provinciales y 38 distritales). La correspondencia completa entre códigos MEF (`PLIEGO`, `SEC_EJEC`, `EJECUTORA`) y ubigeo INEI se versiona en `data/processed/correspondencia_mef_ubigeo.csv`.

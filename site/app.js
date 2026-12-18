@@ -2653,7 +2653,8 @@
     });
     const avNac = years.map((y) => {
       const p = getPromNacional(y, nivelRef);
-      return p && isNum(p.avance_ponderado_pct) ? Number(p.avance_ponderado_pct) : null;
+      // Promedio simple (cada gobierno pesa igual), el mismo criterio del Resumen
+      return p && isNum(p.avance_promedio_simple_pct) ? Number(p.avance_promedio_simple_pct) : null;
     });
 
     getChart("chart-ten-avance").setOption(
