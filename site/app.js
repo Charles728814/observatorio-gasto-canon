@@ -2758,7 +2758,21 @@
   // --------------------------------------------------------------------------
   // PESTAÑA 6: PROYECTOS (carga diferida por región y año)
   // --------------------------------------------------------------------------
-  function getProyAlertConfig() {
+  // Parte del año transcurrida a la fecha de corte (1 en años cerrados)
+  function getProyFraccionAnio(anio) {
+    const meta = state.resumenNacional.metadata || {};
+    const cur = Number(meta.anio_en_curso || 2026);
+    const fc = meta.fecha_corte_ultimo_anio;
+    if (Number(anio) !== cur || !fc) return 1;
+    const t = Date.parse(`${fc}T00:00:00Z`);
+    if (!Number.isFinite(t)) return 1;
+    const ini = Date.UTC(cur, 0, 1);
+    const fin = Date.UTC(cur + 1, 0, 1);
+    const f = (t - ini + 86400000) / (fin - ini);
+    return Math.min(1, Math.max(0, f));
+  }
+
+  function getProyAlertConfig(anio) {
     const pimInput = document.getElementById("proy-alerta-pim");
     const avInput = document.getElementById("proy-alerta-avance");
     const genCheck = document.getElementById("proy-incluir-genericos");
@@ -2768,10 +2782,13 @@
     const minPimMillones = Number.isFinite(rawPim) && rawPim >= 0 ? rawPim : 5;
     const maxAvancePct = Number.isFinite(rawAv) ? rawAv : 50;
     const incluirGenericos = Boolean(genCheck && genCheck.checked);
+    const fraccion = getProyFraccionAnio(anio);
     return {
       minPimMillones,
       minPimSoles: minPimMillones * 1e6,
       maxAvancePct,
+      fraccion,
+      umbralPct: maxAvancePct * fraccion,
       incluirGenericos,
     };
   }
@@ -2783,7 +2800,7 @@
     const devN = Number(devengado);
     if (pimN <= 0 || pimN < cfg.minPimSoles) return false;
     const avance = (devN / pimN) * 100;
-    return avance < cfg.maxAvancePct;
+    return avance < cfg.umbralPct;
   }
 
   function populateProyGobiernos(depCode, searchText, preferredGobId) {
@@ -2838,7 +2855,7 @@
   }
 
   function hydrateProyTuple(t, gobId, cfg) {
-    // [cui, nombre, funcion_cod, n_funciones, pim, devengado, generico]
+    // [cui, nombre, funcion_cod, n_funciones, pim, devengado, generico, anio_inicio]
     const cui = String(t[0] || "");
     const nombre = String(t[1] || "");
     const funcionCod = String(t[2] || "").padStart(2, "0");
@@ -2846,6 +2863,7 @@
     const pim = isNum(t[4]) ? Number(t[4]) : 0;
     const devengado = isNum(t[5]) ? Number(t[5]) : 0;
     const generico = Boolean(t[6]);
+    const inicio = isNum(t[7]) ? Number(t[7]) : null;
     const avance = pim > 0 ? (devengado / pim) * 100 : null;
     const alerta = evaluateProyAlert(pim, devengado, generico, cfg);
     const metaGob = state.catalogoById.get(gobId);
@@ -2864,7 +2882,23 @@
       avance,
       generico,
       alerta,
+      inicio,
+      nuevo: inicio === null,
+      inicio_label: proyInicioLabel(inicio),
+      // Orden: sin gasto previo = el más reciente
+      inicio_orden: inicio === null ? 9999 : inicio,
     };
+  }
+
+  function proyInicioLabel(inicio) {
+    if (inicio === null) return "Sin gasto previo";
+    return inicio <= 2012 ? "Desde 2012 o antes" : `Desde ${inicio}`;
+  }
+
+  function proyInicioCell(r) {
+    return r.nuevo
+      ? `<span class="pill-nuevo" title="Sin devengado en años anteriores (desde 2012)">Sin gasto previo</span>`
+      : escapeHtml(r.inicio_label);
   }
 
   function truncateLabel(str, maxLen) {
@@ -2895,13 +2929,21 @@
     const depCode = document.getElementById("proy-region").value;
     const gobId = document.getElementById("proy-gobierno").value;
     const anio = Number(document.getElementById("proy-anio").value);
-    const cfg = getProyAlertConfig();
+    const cfg = getProyAlertConfig(anio);
 
     const meta = state.resumenNacional.metadata || {};
     const currentYear = Number(meta.anio_en_curso || 2026);
     const isCurrentYear = anio === currentYear;
     const cutoffDmy = fmtCutoffDmy(meta.fecha_corte_ultimo_anio);
     const cutoffPhrase = isCurrentYear ? `a la fecha de corte ${cutoffDmy}` : "";
+
+    const umbralHoy = document.getElementById("proy-alerta-umbral-hoy");
+    if (umbralHoy) {
+      umbralHoy.textContent =
+        cfg.fraccion < 1
+          ? `Umbral al ${cutoffDmy}: ${fmtPct(cfg.umbralPct, 1)} (${fmtNum(cfg.fraccion * 100, 1)} % del año transcurrido)`
+          : `Año cerrado: umbral de ${fmtPct(cfg.umbralPct, 0)}`;
+    }
 
     const cutoffTag = document.getElementById("proy-alert-cutoff-tag");
     if (isCurrentYear) {
@@ -2990,7 +3032,7 @@
           nTotal > 0
             ? isCurrentYear
               ? cutoffPhrase
-              : `PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y av. < ${fmtNum(cfg.maxAvancePct, 0)} %`
+              : `PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y av. < ${fmtNum(cfg.umbralPct, 0)} %`
             : "",
         hi: govAlerts.length > 0,
       },
@@ -3056,15 +3098,16 @@
     document.getElementById("proy-reg-title").textContent =
       `Vista regional de alertas — ${regName} (${anio})${isCurrentYear ? ` (${cutoffPhrase})` : ""}`;
     document.getElementById("proy-reg-unit").textContent =
-      `Criterio activo: PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y avance < ${fmtNum(cfg.maxAvancePct, 1)} % ` +
-      `(${cfg.incluirGenericos ? "incluyendo códigos genéricos 2000xxx–2001xxx" : "excluyendo códigos genéricos 2000xxx–2001xxx"}). ` +
+      `Criterio activo: PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y avance < ${fmtNum(cfg.umbralPct, 1)} %` +
+      (cfg.fraccion < 1 ? ` (${fmtNum(cfg.maxAvancePct, 0)} % a fin de año, proporcional ${cutoffPhrase})` : "") +
+      `, ${cfg.incluirGenericos ? "incluyendo códigos genéricos 2000xxx–2001xxx" : "excluyendo códigos genéricos 2000xxx–2001xxx"}. ` +
       `Ámbito: GR ${regName} y todas sus municipalidades.`;
 
     const regKpis = [
       {
         label: isCurrentYear ? "Proyectos en alerta (al corte)" : "Proyectos en alerta",
         value: fmtNum(allRegAlerts.length, 0),
-        sub: isCurrentYear ? cutoffPhrase : `En ${regName} (${anio})`,
+        sub: `${fmtNum(allRegAlerts.filter((r) => !r.nuevo).length, 0)} con gasto previo · ${fmtNum(allRegAlerts.filter((r) => r.nuevo).length, 0)} sin gasto previo`,
         hi: allRegAlerts.length > 0,
       },
       {
@@ -3178,6 +3221,9 @@
               `PIM: <strong>${fmtSolesM(r.pim, 2)}</strong> (${fmtSolesExact(r.pim)})`,
               `Devengado: <strong>${fmtSolesM(r.devengado, 2)}</strong> (${fmtSolesExact(r.devengado)})`,
               `Avance: <strong>${fmtPct(r.avance, 1)}</strong>`,
+              r.nuevo
+                ? "Ejecución previa: sin gasto en años anteriores"
+                : `Ejecución previa: con gasto ${r.inicio <= 2012 ? "desde 2012 o antes" : `desde ${r.inicio}`}`,
             ];
             if (r.alerta) {
               const suffix = isCurrentYear ? ` (${cutoffPhrase})` : "";
@@ -3267,6 +3313,8 @@
     const filtro = document.getElementById("proy-filtro").value;
     let rows = state.proyGovRows.filter((r) => {
       if (filtro === "alerta" && !r.alerta) return false;
+      if (filtro === "alerta_previo" && !(r.alerta && !r.nuevo)) return false;
+      if (filtro === "alerta_nuevo" && !(r.alerta && r.nuevo)) return false;
       if (filtro === "especificos" && r.generico) return false;
       if (filtro === "genericos" && !r.generico) return false;
       if (q) {
@@ -3303,7 +3351,7 @@
             ? `${gobDisplay} no existía en ${anio}.`
             : `${gobDisplay} no registra proyectos en ${anio} (sin dato).`
           : "Ningún proyecto coincide con el filtro actual.";
-      tbody.innerHTML = `<tr><td colspan="8" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
     } else {
       const alertaTitle = isCurrentYear ? `Alerta a la fecha de corte ${cutoffDmy}` : "PIM alto con devengado bajo";
       tbody.innerHTML = rows
@@ -3329,6 +3377,7 @@
           <td class="num">${fmtSolesMPlain(r.pim, 2)}</td>
           <td class="num">${fmtSolesMPlain(r.devengado, 2)}</td>
           <td class="num">${avCell}</td>
+          <td>${proyInicioCell(r)}</td>
           <td>${genCell}</td>
           <td>${alertCell}</td>
         </tr>`;
@@ -3353,6 +3402,7 @@
           "pim_soles",
           "devengado_soles",
           "avance_pct",
+          "ejecucion_previa_desde",
           "generico",
           "alerta",
         ],
@@ -3369,6 +3419,7 @@
           r.pim.toFixed(2),
           r.devengado.toFixed(2),
           isNum(r.avance) ? r.avance.toFixed(2) : "",
+          r.nuevo ? "sin_gasto_previo" : r.inicio,
           r.generico ? "si" : "no",
           r.alerta ? "si" : "no",
         ])
@@ -3378,11 +3429,14 @@
 
   function getFilteredProyRegRows() {
     const q = stripAccents((document.getElementById("proy-reg-search").value || "").trim());
-    const rows = q
-      ? state.proyRegAlertRows.filter((r) =>
-          stripAccents(`${r.gobierno} ${r.provincia} ${r.cui} ${r.nombre} ${r.funcion}`).includes(q)
-        )
-      : state.proyRegAlertRows;
+    const tipoEl = document.getElementById("proy-reg-tipo");
+    const tipo = tipoEl ? tipoEl.value : "all";
+    const rows = state.proyRegAlertRows.filter((r) => {
+      if (tipo === "previo" && r.nuevo) return false;
+      if (tipo === "nuevo" && !r.nuevo) return false;
+      if (q && !stripAccents(`${r.gobierno} ${r.provincia} ${r.cui} ${r.nombre} ${r.funcion}`).includes(q)) return false;
+      return true;
+    });
     return sortProjectRows(rows, state.proyRegSort);
   }
 
@@ -3405,7 +3459,7 @@
         total === 0
           ? `Ningún proyecto cumple los umbrales de alerta en ${regName} (${anio}).`
           : "Ninguna alerta regional coincide con la búsqueda.";
-      tbody.innerHTML = `<tr><td colspan="8" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
     } else {
       tbody.innerHTML = rows
         .map((r) => {
@@ -3428,6 +3482,7 @@
           <td class="num">${fmtSolesMPlain(r.pim, 2)}</td>
           <td class="num">${fmtSolesMPlain(r.devengado, 2)}</td>
           <td class="num">${avCell}</td>
+          <td>${proyInicioCell(r)}</td>
           <td>${genCell}</td>
         </tr>`;
         })
@@ -3464,6 +3519,7 @@
           "pim_soles",
           "devengado_soles",
           "avance_pct",
+          "ejecucion_previa_desde",
           "generico",
         ],
         exportRows.map((r) => [
@@ -3481,6 +3537,7 @@
           r.pim.toFixed(2),
           r.devengado.toFixed(2),
           isNum(r.avance) ? r.avance.toFixed(2) : "",
+          r.nuevo ? "sin_gasto_previo" : r.inicio,
           r.generico ? "si" : "no",
         ])
       );
@@ -3704,6 +3761,7 @@
         renderProyRegionalTable(depCode, depLabel(depCode), anio, isCurrentYear, cutoffDmy);
       };
       document.getElementById("proy-reg-search").addEventListener("input", refreshProyRegTableOnly);
+      document.getElementById("proy-reg-tipo").addEventListener("change", refreshProyRegTableOnly);
       for (const th of document.querySelectorAll("#proy-reg-table thead th[data-sort]")) {
         th.addEventListener("click", () => {
           const key = th.dataset.sort;

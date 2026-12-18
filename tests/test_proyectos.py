@@ -173,6 +173,35 @@ class TestProyectosAggregationAndRules(unittest.TestCase):
         self.assertFalse(is_project_alert(6_000_000.0, 6_500_000.0, generico=False))
         self.assertTrue(is_project_alert(11_253_636.0, -9_166_055.79, generico=False))
 
+    def test_alert_threshold_proportional_to_year_fraction(self) -> None:
+        # A mitad de año el umbral de 50 % pasa a 25 %
+        self.assertTrue(is_project_alert(10_000_000.0, 2_400_000.0, fraccion_anio=0.5))
+        self.assertFalse(is_project_alert(10_000_000.0, 2_600_000.0, fraccion_anio=0.5))
+        # Año cerrado: umbral pleno
+        self.assertTrue(is_project_alert(10_000_000.0, 4_900_000.0, fraccion_anio=1.0))
+
+    def test_anio_inicio_marks_new_and_ongoing_projects(self) -> None:
+        base = {"dep_code": "08", "gob_id": "GR_446", "proyecto_nombre": "X",
+                "funcion_cod": "15", "funcion_nombre": "TRANSPORTE"}
+        raw = pd.DataFrame(
+            [
+                {**base, "anio": 2023, "cui": "2600001", "pim": 1e6, "devengado": 0.0},
+                {**base, "anio": 2024, "cui": "2600001", "pim": 2e6, "devengado": 5e5},
+                {**base, "anio": 2026, "cui": "2600001", "pim": 9e6, "devengado": 1e6},
+                {**base, "anio": 2026, "cui": "2600002", "pim": 9e6, "devengado": 1e6},
+                {**base, "anio": 2025, "cui": "2600003", "pim": 3e6, "devengado": 0.0},
+                {**base, "anio": 2026, "cui": "2600003", "pim": 9e6, "devengado": 0.0},
+            ]
+        )
+        agg = aggregate_proyectos(raw).set_index(["cui", "anio"])
+        # En curso: primer devengado en 2024 (2023 tuvo PIM sin devengado)
+        self.assertEqual(int(agg.loc[("2600001", 2026), "anio_inicio"]), 2024)
+        # El año en que empieza a devengar todavía es "nuevo"
+        self.assertTrue(pd.isna(agg.loc[("2600001", 2024), "anio_inicio"]))
+        # Sin devengado previo: nuevo, aunque haya tenido PIM antes
+        self.assertTrue(pd.isna(agg.loc[("2600002", 2026), "anio_inicio"]))
+        self.assertTrue(pd.isna(agg.loc[("2600003", 2026), "anio_inicio"]))
+
     def test_partitioned_writer_splits_when_over_limit(self) -> None:
         # Generar datos sintéticos de 6 gobiernos para forzar particionado con max_bytes pequeño
         rows = []

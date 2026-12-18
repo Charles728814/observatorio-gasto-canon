@@ -33,6 +33,7 @@ PROYECTOS_JSON_COLS = [
     "pim",
     "devengado",
     "generico",
+    "anio_inicio",
 ]
 
 
@@ -61,13 +62,16 @@ def is_project_alert(
     min_pim_soles: float = DEFAULT_ALERT_MIN_PIM_MILLONES * 1_000_000.0,
     max_avance_pct: float = DEFAULT_ALERT_MAX_AVANCE_PCT,
     incluir_genericos: bool = False,
+    fraccion_anio: float = 1.0,
 ) -> bool:
     """Evalúa la alerta 'PIM alto con devengado bajo' sobre un proyecto agregado.
 
     Reglas:
     - Excluye códigos genéricos por defecto (salvo ``incluir_genericos=True``).
     - Requiere ``pim > 0`` y ``pim >= min_pim_soles`` (PIM 0 es 'sin dato', nunca 0 %).
-    - Dispara alerta cuando ``(devengado / pim) * 100 < max_avance_pct``.
+    - Dispara alerta cuando ``(devengado / pim) * 100 < max_avance_pct * fraccion_anio``.
+      ``fraccion_anio`` es la parte del año transcurrida a la fecha de corte (1 en años
+      cerrados): el umbral es proporcional a la fecha, igual que en el sitio.
     """
     if generico and not incluir_genericos:
         return False
@@ -78,7 +82,7 @@ def is_project_alert(
     if pim_f <= 0.0 or pim_f < float(min_pim_soles):
         return False
     avance_pct = (dev_f / pim_f) * 100.0
-    return avance_pct < float(max_avance_pct)
+    return avance_pct < float(max_avance_pct) * float(fraccion_anio)
 
 
 def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
@@ -91,6 +95,9 @@ def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
     - Calcula ``avance_pct = devengado / pim * 100`` sin recortar valores > 100 % ni
       negativos; si ``pim <= 0`` queda ``NaN`` (nunca 0 %).
     - Clasifica ``generico`` mediante ``is_generic_cui``.
+    - ``anio_inicio``: primer año (desde 2012, cualquier gobierno de Cusco o Ica) con
+      devengado > 0 en ese CUI, solo si es anterior al año de la fila; si no hubo
+      devengado antes, queda ``NaN`` (proyecto nuevo en ese año).
     """
     cols_out = [
         "anio",
@@ -106,6 +113,7 @@ def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
         "devengado",
         "avance_pct",
         "generico",
+        "anio_inicio",
     ]
     if proyectos is None or proyectos.empty:
         return pd.DataFrame(columns=cols_out)
@@ -161,6 +169,9 @@ def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
         (agg["devengado"] / agg["pim"].where(agg["pim"] > 0.0)) * 100.0
     ).round(2)
     agg["generico"] = agg["cui"].map(is_generic_cui)
+    primer_dev = agg[agg["devengado"] > 0].groupby("cui")["anio"].min()
+    inicio = agg["cui"].map(primer_dev)
+    agg["anio_inicio"] = inicio.where(inicio < agg["anio"])
 
     agg = agg.sort_values(
         ["anio", "dep_code", "gob_id", "pim", "devengado", "cui"],
@@ -208,6 +219,7 @@ def _write_proyectos_partitioned(
                         round(float(r.pim), 2),
                         round(float(r.devengado), 2),
                         1 if bool(r.generico) else 0,
+                        None if pd.isna(r.anio_inicio) else int(r.anio_inicio),
                     ]
                     for r in grp.itertuples(index=False)
                 ]

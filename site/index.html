@@ -377,9 +377,10 @@
             <input type="number" id="proy-alerta-pim" min="0" step="0.5" value="5" />
           </div>
           <div class="control-group control-compact">
-            <label for="proy-alerta-avance">Avance máximo (%)</label>
+            <label for="proy-alerta-avance">Avance mínimo al cierre (%)</label>
             <input type="number" id="proy-alerta-avance" min="0" max="100" step="5" value="50" />
           </div>
+          <span class="alert-umbral-hoy" id="proy-alerta-umbral-hoy"></span>
           <label class="checkbox-control" for="proy-incluir-genericos">
             <input type="checkbox" id="proy-incluir-genericos" />
             <span>Incluir códigos genéricos (<code>2000xxx–2001xxx</code>) en la alerta</span>
@@ -416,6 +417,8 @@
             <select id="proy-filtro">
               <option value="all">Todos los proyectos</option>
               <option value="alerta">Solo en alerta</option>
+              <option value="alerta_previo">En alerta, con gasto previo</option>
+              <option value="alerta_nuevo">En alerta, sin gasto previo</option>
               <option value="especificos">Excluir códigos genéricos</option>
               <option value="genericos">Solo códigos genéricos</option>
             </select>
@@ -433,6 +436,7 @@
                 <th data-sort="pim" class="num">PIM (S/ M)</th>
                 <th data-sort="devengado" class="num">Devengado (S/ M)</th>
                 <th data-sort="avance" class="num">Avance (%)</th>
+                <th data-sort="inicio_orden">Ejecución previa</th>
                 <th data-sort="generico">Genérico</th>
                 <th data-sort="alerta">Alerta</th>
               </tr>
@@ -440,7 +444,7 @@
             <tbody id="proy-tbody"></tbody>
           </table>
         </div>
-        <p class="table-footnote" id="proy-table-footnote">Haga clic en un encabezado para ordenar. PIM igual a 0 se muestra como <em>Sin dato</em> (nunca 0 %). Devengado mayor al PIM (avance &gt; 100 %) o negativo se muestra sin recortar.</p>
+        <p class="table-footnote" id="proy-table-footnote">Haga clic en un encabezado para ordenar. PIM igual a 0 se muestra como <em>Sin dato</em> (nunca 0 %). Devengado mayor al PIM (avance &gt; 100 %) o negativo se muestra sin recortar. <em>Ejecución previa</em>: primer año con devengado en ese CUI antes del año elegido (desde 2012); <em>Sin gasto previo</em> indica un proyecto que no había gastado antes.</p>
         <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
       </article>
 
@@ -456,6 +460,14 @@
             <label for="proy-reg-search">Buscar en alertas regionales</label>
             <input type="search" id="proy-reg-search" placeholder="Gobierno, CUI, proyecto o función…" />
           </div>
+          <div class="control-group">
+            <label for="proy-reg-tipo">Ejecución previa</label>
+            <select id="proy-reg-tipo">
+              <option value="all">Todas las alertas</option>
+              <option value="previo">Con gasto previo (en curso)</option>
+              <option value="nuevo">Sin gasto previo</option>
+            </select>
+          </div>
           <span class="table-count" id="proy-reg-count"></span>
           <button type="button" class="btn-secondary" id="btn-csv-alertas-reg">Descargar CSV (alertas)</button>
         </div>
@@ -470,6 +482,7 @@
                 <th data-sort="pim" class="num">PIM (S/ M)</th>
                 <th data-sort="devengado" class="num">Devengado (S/ M)</th>
                 <th data-sort="avance" class="num">Avance (%)</th>
+                <th data-sort="inicio_orden">Ejecución previa</th>
                 <th data-sort="generico">Genérico</th>
               </tr>
             </thead>
@@ -548,7 +561,8 @@
               <li><strong>Agregación por CUI:</strong> A partir de <code>proyectos_focales.csv</code> (registros SIAF con <code>TIPO_ACT_PROY = PROYECTO</code>), se produce una fila por <em>gobierno × año × CUI</em> sumando el PIM y el devengado entre todas las funciones asociadas. Si un CUI aparece en más de una función, se muestra la de mayor PIM y se indica el número de funciones sumadas.</li>
               <li><strong>Diferencia frente a la Genérica 2.6:</strong> La suma de proyectos no coincide exactamente con la genérica <code>2.6</code> porque un proyecto puede ejecutar gasto en otras genéricas (p. ej. 2.3 Bienes y Servicios) y las actividades pueden incluir compras de activos en 2.6 fuera de proyectos.</li>
               <li><strong>Códigos genéricos (<code>2000xxx–2001xxx</code>):</strong> Los CUI numéricos en el rango <code>2000000–2001999</code> (como <code>2001621</code> <em>Estudios de pre-inversión</em> o <code>2000634</code> <em>Fortalecimiento institucional</em>) se marcan como <em>Genérico</em> y no se presentan como proyectos únicos. Otros códigos antiguos previos al SNIP (<code>2002xxx–2017xxx</code>) o asignaciones genéricas recientes (<code>2658446</code>) se documentan aparte en <code>docs/METODOLOGIA.md</code>.</li>
-              <li><strong>Alerta «PIM alto con devengado bajo»:</strong> Por defecto señala proyectos con <code>PIM ≥ S/ 5 millones</code> y <code>avance &lt; 50 %</code>, excluyendo los códigos genéricos (umbrales editables y casilla para incluir genéricos). En el año en curso, la alerta se rotula <em>«a la fecha de corte DD-MM-AAAA»</em>.</li>
+              <li><strong>Alerta «PIM alto con devengado bajo»:</strong> El PIM es el presupuesto del proyecto para ese año, no su costo total. Por defecto la alerta señala proyectos con <code>PIM ≥ S/ 5 millones</code> y un avance menor al <code>50 %</code> al cierre del año, excluyendo los códigos genéricos (umbrales editables y casilla para incluir genéricos). En el año en curso el umbral es <strong>proporcional a la parte del año transcurrida</strong> (50 % × días transcurridos ÷ días del año; al 17-12, 48,1 %) y la alerta se rotula <em>«a la fecha de corte DD-MM-AAAA»</em>. Como el gasto público se concentra a fin de año, a mitad de año el umbral puede marcar proyectos que luego se recuperan.</li>
+              <li><strong>Ejecución previa:</strong> Primer año con devengado en ese CUI antes del año elegido (serie desde 2012). <em>Sin gasto previo</em> distingue a los proyectos que recién empiezan a gastar (a menudo con presupuesto agregado durante el año) de los que ya venían ejecutándose y no avanzan.</li>
               <li><strong>Casos borde:</strong> Si un proyecto tiene PIM 0 o el gobierno no existía/no tuvo proyectos ese año, se muestra <em>Sin dato</em> o <em>No existía</em> (nunca 0 %). Un devengado superior al PIM (&gt; 100 %) o negativo (reversiones contables) se muestra tal cual, sin recortarlo.</li>
             </ul>
           </section>

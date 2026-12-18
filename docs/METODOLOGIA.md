@@ -128,8 +128,11 @@ Para evitar exagerar diferencias pequeñas en el mapa distrital:
 ### Alerta «PIM alto con devengado bajo»
 - **Umbrales por defecto (editables en pantalla):**
   - `PIM ≥ S/ 5 millones` (`5.000.000` soles);
-  - `avance < 50 %` (`devengado / PIM × 100 < 50`, estricto);
+  - `avance < 50 %` al cierre del año (`devengado / PIM × 100 < 50 × fracción del año`, estricto);
   - **códigos genéricos excluidos por defecto** (con casilla para incluirlos).
+- El PIM es el presupuesto del proyecto **para ese año**, no su costo total: la alerta indica que la plata asignada al año no se está gastando, no que el proyecto esté mal en sí.
+- **Umbral proporcional (desde el 18-12-2026):** en el año en curso el umbral se multiplica por la parte del año transcurrida a la fecha de corte, `(día del año de la fecha de corte) ÷ (días del año)`. Al 17-12-2026: 351 ÷ 365 = 96,2 %, umbral 48,1 %. En años cerrados la fracción es 1 (umbral pleno). Es lineal y por eso exigente a mitad de año, porque el gasto se concentra en los últimos meses; se eligió por ser simple de explicar. Referencia en Python: `is_project_alert(..., fraccion_anio=...)`.
+- **Ejecución previa:** `anio_inicio` (8.ª columna de los JSON de proyectos) es el primer año con devengado > 0 en ese CUI, en cualquier gobierno de Cusco o Ica desde 2012, si es anterior al año de la fila; si no, queda nulo y el sitio lo muestra como *Sin gasto previo*. Un PIM sin devengado en años anteriores no cuenta como ejecución. La tabla del gobierno filtra «en alerta, con / sin gasto previo» y la vista regional tiene un selector equivalente. En 2026 (al 17-12): 45 alertas, 29 con gasto previo y 16 sin gasto previo (Cusco 18 y 5; Ica 11 y 11).
 - En el año en curso (`2026`), la alerta se rotula explícitamente **«a la fecha de corte DD-MM-AAAA»** para indicar que refleja ejecución parcial del ejercicio.
 - La pestaña ofrece tanto el detalle del gobierno seleccionado (gráfico de los 10 proyectos con mayor PIM y tabla ordenable/exportable) como una **vista regional de alertas** que agrega conteo, PIM, devengado y listado ordenado por PIM para todos los gobiernos de la región.
 

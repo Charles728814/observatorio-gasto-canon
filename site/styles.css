@@ -607,6 +607,23 @@ body {
   background: #FDEEEC;
 }
 
+.pill-nuevo {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: #FFF4D6;
+  color: #7A5A00;
+  white-space: nowrap;
+}
+
+.alert-umbral-hoy {
+  font-size: 11.5px;
+  color: var(--ge-muted);
+  padding-bottom: 8px;
+}
+
 .pill-generico {
   display: inline-block;
   padding: 1px 6px;
