@@ -2720,7 +2720,10 @@
     const mensualUnitEl = document.getElementById("ten-chart-mensual-unit");
     if (mensualUnitEl) {
       mensualUnitEl.textContent =
-        `Unidad: puntos porcentuales (pp) del avance acumulado (% del PIM anual); promedio simple de ${prevLabel}; solo meses cerrados.`;
+        `Unidad: puntos porcentuales (pp) del avance acumulado (% del PIM anual); promedio simple de ${prevLabel}; solo meses cerrados.` +
+        (nivelRef === "R"
+          ? " Línea punteada: la misma diferencia para el promedio simple de los 25 GR."
+          : "");
     }
 
     const acumPct = (y) => {
@@ -2745,9 +2748,37 @@
       return { mes, idx, cur, prom, dif: cur - prom, previos };
     });
 
+    // Referencia nacional (solo GR): la misma diferencia para el promedio simple de los 25 GR,
+    // para ver si la mejora del GR es propia o es la tendencia general.
+    const avGr = nivelRef === "R" ? await loadAvanceGr() : null;
+    const nacPct = (y, idx) => {
+      if (!avGr) return null;
+      const vals = Object.keys(avGr.series || {})
+        .map((g) => {
+          const serie = (avGr.series[g] || {})[String(y)];
+          const pim = ((avGr.pim || {})[g] || {})[String(y)];
+          return serie && isNum(serie[idx]) && isNum(pim) && Number(pim) > 0
+            ? (Number(serie[idx]) / Number(pim)) * 100
+            : null;
+        })
+        .filter(isNum);
+      return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    };
+    const nacRows = MESES_CORTOS.map((mes, idx) => {
+      if (!avGr || idx >= mesCerrado) return null;
+      const cur = nacPct(currentYear, idx);
+      const prev = prevYears.map((y) => nacPct(y, idx)).filter(isNum);
+      if (!isNum(cur) || !prev.length) return null;
+      return cur - prev.reduce((a, b) => a + b, 0) / prev.length;
+    });
+    const nacLabel = "Promedio nacional (25 GR)";
+
     // Eje en múltiplos redondos; al menos 0–10 pp (y −5 si hay valores negativos) para no
     // exagerar diferencias pequeñas y leer Cusco e Ica en una escala comparable.
-    const difVals = difRows.filter((r) => isNum(r.dif)).map((r) => r.dif);
+    const difVals = [
+      ...difRows.filter((r) => isNum(r.dif)).map((r) => r.dif),
+      ...nacRows.filter(isNum),
+    ];
     const difRange = difVals.length ? Math.max(...difVals) - Math.min(0, ...difVals) : 0;
     const difStep = difRange > 30 ? 10 : 5;
     const difMax = Math.max(10, Math.ceil(Math.max(0, ...difVals) / difStep) * difStep);
@@ -2758,12 +2789,20 @@
     getChart("chart-ten-mensual").setOption(
       {
         animationDuration: 350,
-        grid: { left: 56, right: 26, top: 24, bottom: 28 },
+        grid: { left: 56, right: 26, top: avGr ? 36 : 24, bottom: 28 },
+        legend: avGr
+          ? {
+              top: 0,
+              data: [gobLabel, nacLabel],
+              textStyle: { fontSize: 11.5, color: COLORS.ink },
+            }
+          : { show: false },
         tooltip: {
           trigger: "axis",
           axisPointer: { type: "shadow" },
           formatter: (params) => {
             const row = difRows[params[0].dataIndex];
+            const nac = nacRows[params[0].dataIndex];
             if (!row || !isNum(row.dif)) {
               return `<strong>${escapeHtml(row ? row.mes : "")}</strong><br/>Sin datos`;
             }
@@ -2775,6 +2814,7 @@
               `<span style="color:#5A626E;font-size:11px">${row.previos
                 .map((o) => `${o.y}: ${fmtPct(o.v, 1)}`)
                 .join(" · ")}</span>`,
+              ...(isNum(nac) ? [`${escapeHtml(nacLabel)}: ${fmtPp(nac)} pp`] : []),
             ].join("<br/>");
           },
         },
@@ -2795,8 +2835,10 @@
         },
         series: [
           {
+            name: gobLabel,
             type: "bar",
             barMaxWidth: 34,
+            itemStyle: { color: COLORS.red },
             data: difRows.map((r) =>
               isNum(r.dif)
                 ? {
@@ -2805,7 +2847,12 @@
                       color: r.dif >= 0 ? COLORS.red : COLORS.grayPrev,
                       borderRadius: r.dif >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
                     },
-                    label: { position: r.dif >= 0 ? "top" : "bottom" },
+                    // Cifra dentro de la barra (junto a la base) para que la línea nacional
+                    // no la cruce; si la barra es muy corta, va fuera.
+                    label:
+                      r.dif >= 0.8
+                        ? { position: "insideBottom", color: "#FFFFFF", fontWeight: 700 }
+                        : { position: r.dif >= 0 ? "top" : "bottom", color: COLORS.ink },
                   }
                 : null
             ),
@@ -2825,6 +2872,17 @@
               lineStyle: { color: COLORS.ink, width: 1, type: "solid" },
               data: [{ yAxis: 0 }],
             },
+          },
+          {
+            name: nacLabel,
+            type: "line",
+            z: 5,
+            connectNulls: false,
+            symbol: "circle",
+            symbolSize: 5,
+            lineStyle: { color: COLORS.ink, width: 1.8, type: "dashed" },
+            itemStyle: { color: COLORS.ink },
+            data: nacRows.map((v) => (isNum(v) ? Number(v.toFixed(4)) : null)),
           },
         ],
       },

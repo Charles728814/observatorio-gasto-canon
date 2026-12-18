@@ -93,6 +93,8 @@ La Provincia Constitucional del **Callao** queda en el puesto 21 (S/ 184,0 M en 
 
 ## 4d. Pestaña 2 — Tendencia: diferencia mensual frente a los cuatro años anteriores
 - Para cada mes cerrado del año en curso: avance acumulado (% del PIM anual) menos el promedio simple del avance acumulado de los cuatro años anteriores en el mismo mes, en puntos porcentuales.
+- **Referencia nacional (línea punteada, solo GR):** la misma diferencia calculada sobre el promedio simple de los 25 GR (`avance_gr_mensual.json`). Si la barra del GR queda cerca de la línea, su mejora es la tendencia general; si queda por encima, es propia. Al 30-11-2026: Cusco +3,4 p. p. frente a +3,8 p. p. nacional; Ica +9,2 p. p.
+- **Por qué cuatro años:** el nivel de ejecución de todos los GR subió desde 2023–2024 (promedio de los 25 GR al 30-11: 72–75 % en 2017–2022, 83–84 % en 2024–2026). Una ventana más larga inflaría la ventaja del año en curso con esa mejora general (Cusco: +3,4 p. p. con 2022–2025; +8,3 p. p. con 2016–2025). Cuatro años equivalen a una gestión regional y dejan fuera 2020.
 - El eje vertical va como mínimo de 0 a 10 p. p. (y hasta −5 p. p. si hay valores negativos), para no exagerar diferencias pequeñas.
 - **Promedio nacional en Tendencia:** la línea discontinua del gráfico de avance anual es el promedio simple del mismo nivel (`avance_promedio_simple_pct`; en GR, los 25 GR con el mismo peso), igual que en el Resumen. El promedio ponderado (`Σ Devengado / Σ PIM`) se mantiene en la pestaña Comparación.
 
