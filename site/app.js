@@ -380,7 +380,9 @@
   };
 
   async function fetchJson(relPath) {
-    const resp = await fetch(relPath);
+    // "no-cache": el navegador revalida con el servidor antes de usar su copia, para no
+    // mostrar datos de un corte anterior después de una actualización.
+    const resp = await fetch(relPath, { cache: "no-cache" });
     if (!resp.ok) {
       throw new Error(`No se pudo cargar ${relPath} (HTTP ${resp.status})`);
     }
