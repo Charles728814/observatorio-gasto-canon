@@ -70,6 +70,12 @@
               <p class="chart-unit" id="res-unit-rank"></p>
             </div>
 
+            <div class="res-rank-block">
+              <h3 class="res-subtitle">Brecha del avance frente al promedio nacional, por año</h3>
+              <div id="chart-res-brecha" class="chart-box res-brecha-box" role="img" aria-label="Brecha del avance del Gobierno Regional frente al promedio nacional, por año"></div>
+              <p class="chart-unit" id="res-unit-brecha"></p>
+            </div>
+
             <div class="res-foot">
               <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
               <button type="button" class="btn-secondary" id="btn-csv-resumen">Descargar CSV (25 GR)</button>
@@ -555,7 +561,7 @@
               <li><strong>10 departamentos comparadores:</strong> Seleccionados como los 10 departamentos (excluidos Cusco e Ica) con mayor monto acumulado de transferencias acreditadas 2012–2025 de canon, regalías y FOCAM: <strong id="method-comparators-text">Áncash, Arequipa, Piura, Tacna, Moquegua, La Libertad, Cajamarca, Lima, Apurímac y Puno</strong>. Callao queda excluido porque casi todo su Rubro 18 proviene de la renta de aduanas.</li>
               <li><strong>Separación estricta por nivel de gobierno:</strong> Los Gobiernos Regionales se comparan solo contra Gobiernos Regionales (25 GR regulares; se excluye la Municipalidad Metropolitana de Lima, pliego 465 de régimen especial, y las Mancomunidades Regionales del sector 98). Las municipalidades se comparan solo contra municipalidades (se excluyen Mancomunidades Municipales <code>SEC_EJEC 35xxxx</code>).</li>
               <li><strong>Periodo de análisis: solo meses cerrados.</strong> El año en curso suma el devengado y las transferencias de enero al último mes completo (indicado en el encabezado); el mes en curso no se incluye hasta que termina. El PIM es el vigente a la fecha de descarga, porque el MEF no lo publica por mes.</li>
-              <li><strong>Pestaña Resumen – avance al mismo periodo:</strong> El avance del año en curso es el devengado acumulado de enero al último mes cerrado entre el PIM vigente. Para años anteriores se toma el devengado acumulado al cierre del mismo mes entre el PIM final de ese año. El ranking ordena a los 25 Gobiernos Regionales por ese avance; el <strong>promedio nacional</strong> es el promedio simple de los 25 (cada GR pesa igual).</li>
+              <li><strong>Pestaña Resumen – avance al mismo periodo:</strong> El avance del año en curso es el devengado acumulado de enero al último mes cerrado entre el PIM vigente. Para años anteriores se toma el devengado acumulado al cierre del mismo mes entre el PIM final de ese año. El ranking ordena a los 25 Gobiernos Regionales por ese avance; el <strong>promedio nacional</strong> es el promedio simple de los 25 (cada GR pesa igual). La <strong>brecha por año</strong> es el avance del GR menos ese promedio, en puntos porcentuales, al cierre del mismo mes en cada año desde 2012.</li>
               <li><strong>Pestaña Tendencia – diferencia mensual:</strong> Para cada mes cerrado, diferencia en puntos porcentuales entre el avance acumulado del año en curso y el promedio simple del avance acumulado de los cuatro años anteriores en el mismo mes.</li>
               <li><strong>Promedio ponderado y mediana:</strong> El promedio nacional ponderado equivale a la suma del devengado dividida por la suma del PIM; la mediana nacional resume la distribución típica cuando existen gobiernos con presupuestos muy dispares.</li>
             </ul>

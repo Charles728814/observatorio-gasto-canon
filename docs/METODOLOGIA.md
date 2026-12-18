@@ -80,6 +80,7 @@ La Provincia Constitucional del **Callao** queda en el puesto 21 (S/ 184,0 M en 
 - **Años anteriores, mismo periodo:** devengado acumulado al cierre del mismo mes ÷ PIM final de ese año. Ejemplo con datos al 30-11-2026: para 2025 se usa enero–noviembre de 2025.
 - **Ranking:** los 25 GR ordenados de mayor a menor avance en el mismo año y periodo; se resaltan el GR seleccionado, el de mayor y el de menor avance (entre los 25).
 - **Promedio nacional:** promedio simple del avance de los 25 GR en el mismo año y periodo (cada GR pesa igual), dibujado como línea punteada.
+- **Brecha por año:** avance del GR menos el promedio simple de los 25 GR, en puntos porcentuales, al cierre del mismo mes en cada año desde 2012; el puesto entre los 25 va en el tooltip. Eje fijo de −10 a +10 p. p. (se amplía solo si un año lo supera), para leer Cusco e Ica en la misma escala. Al hacer clic en una barra, el pastel y el ranking pasan a ese año.
 - **Mapa:** límites departamentales del IDEP (`FeatureServer/3`), generados con `scripts/build_geo_peru.py`. Por ahora solo se pueden seleccionar Cusco e Ica.
 
 ## 4c. Periodo de análisis: solo meses cerrados

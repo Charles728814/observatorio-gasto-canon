@@ -212,6 +212,13 @@
     return `${fmtNum(val, decimals === undefined ? 1 : decimals)} %`;
   }
 
+  // Diferencia en puntos porcentuales con signo (+3,1 / −0,9), redondeada una sola vez
+  function fmtPp(v) {
+    const r = Math.round(Number(v) * 10) / 10;
+    const sign = r > 0 ? "+" : r < 0 ? "−" : "";
+    return `${sign}${fmtNum(Math.abs(r), 1)}`;
+  }
+
   function fmtPerCapita(val) {
     if (!isNum(val)) return "Sin dato";
     return `S/ ${fmtNum(val, 0)}`;
@@ -853,6 +860,142 @@
     );
   }
 
+  // Brecha por año: avance del GR menos el promedio simple de los 25 GR, al cierre del
+  // mismo mes en todos los años (mismo periodo que el ranking). Clic en una barra = ver ese año.
+  function renderResumenBrecha(data, gobId, anioSel) {
+    const curYear = Number((state.resumenNacional.metadata || {}).anio_en_curso);
+    const anios = [
+      ...new Set(Object.values(data.series || {}).flatMap((s) => Object.keys(s).map(Number))),
+    ]
+      .filter((y) => y <= curYear)
+      .sort((a, b) => a - b);
+    const filas = anios.map((y) => {
+      const periodo = getResPeriodo(y);
+      const todos = Object.keys(data.series || {})
+        .map((g) => avanceAlPeriodo(data, g, y, periodo))
+        .filter((r) => r !== null)
+        .sort((a, b) => b.avance - a.avance);
+      const propio = todos.find((r) => r.gobId === gobId);
+      if (!propio || !todos.length) return { y, periodo, brecha: null };
+      const prom = todos.reduce((s, r) => s + r.avance, 0) / todos.length;
+      return {
+        y,
+        periodo,
+        avance: propio.avance,
+        prom,
+        brecha: propio.avance - prom,
+        puesto: todos.indexOf(propio) + 1,
+        n: todos.length,
+      };
+    });
+    const corte = getResPeriodo(curYear);
+    const ddmm = `${String(corte.dia).padStart(2, "0")}-${String(corte.mes).padStart(2, "0")}`;
+    document.getElementById("res-unit-brecha").textContent =
+      `Unidad: puntos porcentuales (pp): avance del GR menos el promedio simple de los 25 GR, al ${ddmm} de cada año.`;
+
+    const vals = filas.filter((f) => isNum(f.brecha)).map((f) => f.brecha);
+    if (!vals.length) {
+      renderEmptyChart("chart-res-brecha", "Sin dato");
+      return;
+    }
+    // Eje fijo de ±10 pp (se amplía solo si hace falta) para leer Cusco e Ica en la misma escala
+    const yMax = Math.max(10, Math.ceil(Math.max(...vals) / 5) * 5);
+    const yMin = Math.min(-10, Math.floor(Math.min(...vals) / 5) * 5);
+    const isMobile = window.innerWidth < 520;
+
+    const chart = getChart("chart-res-brecha");
+    chart.setOption(
+      {
+        animationDuration: 350,
+        grid: { left: 50, right: 12, top: 22, bottom: 28 },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const f = filas[params[0].dataIndex];
+            if (!f || !isNum(f.brecha)) return `<strong>${f ? f.y : ""}</strong><br/>Sin dato`;
+            return [
+              `<strong>${f.y}</strong>, al ${escapeHtml(f.periodo.fecha)}`,
+              `${escapeHtml(grLabel(data, gobId))}: ${fmtPct(f.avance, 1)}`,
+              `Promedio de los ${f.n} GR: ${fmtPct(f.prom, 1)}`,
+              `<strong>Brecha: ${fmtPp(f.brecha)} pp</strong>`,
+              `Puesto: ${f.puesto} de ${f.n}`,
+            ].join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: filas.map((f) => String(f.y)),
+          axisTick: { show: false },
+          axisLine: { onZero: false, lineStyle: { color: "#D5DAE0" } },
+          axisLabel: {
+            color: COLORS.ink,
+            fontSize: isMobile ? 10 : 11,
+            interval: 0,
+            formatter: (v) => {
+              const txt = isMobile ? `'${String(v).slice(2)}` : v;
+              return Number(v) === anioSel ? `{sel|${txt}}` : txt;
+            },
+            rich: { sel: { color: COLORS.redDark, fontWeight: 800, fontSize: 11.5 } },
+          },
+        },
+        yAxis: {
+          type: "value",
+          min: yMin,
+          max: yMax,
+          interval: 5,
+          axisLabel: { formatter: (v) => `${fmtNum(v, 0)} pp`, color: COLORS.muted, fontSize: 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 30,
+            cursor: "pointer",
+            data: filas.map((f) =>
+              isNum(f.brecha)
+                ? {
+                    value: Number(f.brecha.toFixed(4)),
+                    itemStyle: {
+                      color: f.brecha >= 0 ? COLORS.red : COLORS.grayPrev,
+                      opacity: f.y === anioSel ? 1 : 0.55,
+                      borderRadius: f.brecha >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+                    },
+                    label: { position: f.brecha >= 0 ? "top" : "bottom" },
+                  }
+                : null
+            ),
+            label: {
+              show: !isMobile,
+              fontSize: 10.5,
+              color: COLORS.ink,
+              formatter: (p) => {
+                const f = filas[p.dataIndex];
+                return f && isNum(f.brecha) ? fmtPp(f.brecha) : "";
+              },
+            },
+            markLine: {
+              silent: true,
+              symbol: "none",
+              label: { show: false },
+              lineStyle: { color: COLORS.ink, width: 1, type: "solid" },
+              data: [{ yAxis: 0 }],
+            },
+          },
+        ],
+      },
+      true
+    );
+    chart.off("click");
+    chart.on("click", (p) => {
+      const f = filas[p.dataIndex];
+      const sel = document.getElementById("res-anio");
+      if (!f || !sel || Number(sel.value) === f.y) return;
+      sel.value = String(f.y);
+      renderResumen();
+    });
+  }
+
   async function renderResumen() {
     await renderResumenMap();
     const depCode = state.resSelectedDep;
@@ -889,6 +1032,7 @@
       : `<p class="sin-dato">Sin dato para ${anio}.</p>`;
 
     renderResumenRanking(data, todos, gobId, promNac, anio, periodo);
+    renderResumenBrecha(data, gobId, anio);
     setTimeout(resizeVisibleCharts, 30);
 
     document.getElementById("btn-csv-resumen").onclick = () => {
@@ -2579,11 +2723,6 @@
         return base + ((v - base) * cutoffDay) / new Date(y, cutoffMonth, 0).getDate();
       }
       return v;
-    };
-    const fmtPp = (v) => {
-      const r = Math.round(v * 10) / 10;
-      const sign = r > 0 ? "+" : r < 0 ? "−" : "";
-      return `${sign}${fmtNum(Math.abs(r), 1)}`;
     };
     const curPct = acumPct(currentYear);
     const prevPcts = prevYears.map((y) => ({ y, pct: acumPct(y) })).filter((o) => o.pct);
