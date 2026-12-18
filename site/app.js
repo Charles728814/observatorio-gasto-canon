@@ -516,12 +516,6 @@
     );
   }
 
-  function getPromComparadores(anio, nivel) {
-    return (state.resumenNacional.promedios_comparadores || []).find(
-      (p) => Number(p.anio) === Number(anio) && p.nivel === nivel
-    );
-  }
-
   function getAggRow(anio, gobId) {
     return state.resumenNacional.gobiernos_agregados.find(
       (r) => Number(r.anio) === Number(anio) && r.gob_id === gobId
@@ -2094,7 +2088,6 @@
       .sort((a, b) => (Number(a[indKey]) || -1) - (Number(b[indKey]) || -1));
 
     const promNac = getPromNacional(anio, nivel === "R" ? "R" : "M");
-    const promCmp = getPromComparadores(anio, nivel);
 
     // Líneas de referencia nacional según indicador
     const markLines = [];
@@ -2226,82 +2219,7 @@
       true
     );
 
-    renderComparacionAcumulado();
-
-    // Tabla comparativa (12 departamentos ordenados descendente + referencias)
-    document.getElementById("cmp-table-title").textContent =
-      `Tabla comparativa — ${nivelTxt} (${anio})`;
-    const cmpTableNote = document.getElementById("cmp-table-note");
-    if (cmpTableNote) {
-      cmpTableNote.textContent =
-        nivel === "R"
-          ? "Nunca se mezclan niveles de gobierno. Gobiernos Regionales excluyen MML (régimen especial) y Mancomunidades; el per cápita de Lima (GR Lima Provincias) y del promedio nacional GR descuenta la provincia de Lima (1501) según INEI 2018–2026 (2012–2017: Sin dato)."
-          : "Nunca se mezclan niveles de gobierno. El agregado municipal departamental incluye todas las municipalidades del departamento (en Lima, las 171 municipalidades incluida Lima Metropolitana) y excluye Mancomunidades Municipales.";
-    }
-
     const sortedDesc = [...rows].reverse();
-    const tbody = document.getElementById("cmp-tbody");
-    const fmtNumCell = (v, fn) =>
-      isNum(v) ? escapeHtml(fn(v)) : `<span class="sin-dato">Sin dato</span>`;
-
-    const trHtml = sortedDesc.map((r) => {
-      const code = String(r.dep_code).padStart(2, "0");
-      const isFocal = code === "08" || code === "11";
-      return `
-        <tr class="${isFocal ? "row-focal" : ""}">
-          <td>${escapeHtml(depLabel(r.dep_code, r.departamento))}</td>
-          <td>${isFocal ? "Región focal" : "Comparador"}</td>
-          <td class="num">${fmtNumCell(r.pim, (v) => fmtSolesMPlain(v, 1))}</td>
-          <td class="num">${fmtNumCell(r.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
-          <td class="num">${fmtNumCell(r.avance_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(r.gasto_per_capita, (v) => fmtNum(v, 0))}</td>
-          <td class="num">${fmtNumCell(r.participacion_inversion_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(r.peso_rubro18_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(r.canon_regalias_focam_acreditado, (v) => fmtSolesMPlain(v, 1))}</td>
-        </tr>`;
-    });
-
-    if (promCmp) {
-      trHtml.push(`
-        <tr class="row-ref">
-          <td>Promedio ponderado 10 comparadores</td>
-          <td>Referencia</td>
-          <td class="num">${fmtNumCell(promCmp.pim, (v) => fmtSolesMPlain(v, 1))}</td>
-          <td class="num">${fmtNumCell(promCmp.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
-          <td class="num">${fmtNumCell(promCmp.avance_ponderado_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(promCmp.gasto_per_capita, (v) => fmtNum(v, 0))}</td>
-          <td class="num">${fmtNumCell(promCmp.participacion_inversion_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(promCmp.peso_rubro18_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(promCmp.canon_regalias_focam_acreditado, (v) => fmtSolesMPlain(v, 1))}</td>
-        </tr>`);
-    }
-    if (promNac) {
-      trHtml.push(`
-        <tr class="row-ref">
-          <td>Promedio ponderado nacional (${promNac.n_gobiernos} gob.)</td>
-          <td>Nacional</td>
-          <td class="num">${fmtNumCell(promNac.pim, (v) => fmtSolesMPlain(v, 1))}</td>
-          <td class="num">${fmtNumCell(promNac.devengado, (v) => fmtSolesMPlain(v, 1))}</td>
-          <td class="num">${fmtNumCell(promNac.avance_ponderado_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(promNac.gasto_per_capita, (v) => fmtNum(v, 0))}</td>
-          <td class="num">${fmtNumCell(promNac.participacion_inversion_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num">${fmtNumCell(promNac.peso_rubro18_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num"><span class="sin-dato">—</span></td>
-        </tr>
-        <tr class="row-ref">
-          <td>Mediana nacional (${nivel === "R" ? "25 GR" : "municipalidades"})</td>
-          <td>Nacional</td>
-          <td class="num"><span class="sin-dato">—</span></td>
-          <td class="num"><span class="sin-dato">—</span></td>
-          <td class="num">${fmtNumCell(promNac.avance_mediana_pct, (v) => fmtPct(v, 1))}</td>
-          <td class="num"><span class="sin-dato">—</span></td>
-          <td class="num"><span class="sin-dato">—</span></td>
-          <td class="num"><span class="sin-dato">—</span></td>
-          <td class="num"><span class="sin-dato">—</span></td>
-        </tr>`);
-    }
-    tbody.innerHTML = trHtml.join("");
-
     document.getElementById("btn-csv-comparacion").onclick = () => {
       const csvRows = sortedDesc.map((r) => [
         anio,
@@ -2334,94 +2252,6 @@
         csvRows
       );
     };
-  }
-
-  function renderComparacionAcumulado() {
-    const compRows = state.resumenNacional.comparadores
-      .filter((c) => c.es_focal || c.es_comparador)
-      .sort(
-        (a, b) =>
-          (Number(a.canon_regalias_focam_2012_2025) || 0) -
-          (Number(b.canon_regalias_focam_2012_2025) || 0)
-      );
-
-    const depCodes = compRows.map((c) => String(c.dep_code).padStart(2, "0"));
-    const depSet = new Set(depCodes);
-    const acum = (state.resumenNacional.transferencias_canon_dep_2012_2025 || []).filter((r) =>
-      depSet.has(String(r.dep_code).padStart(2, "0"))
-    );
-
-    const groupTotals = new Map();
-    const matrix = new Map();
-    for (const r of acum) {
-      const d = String(r.dep_code).padStart(2, "0");
-      const g = r.concepto_grupo;
-      const v = Number(r.monto_acreditado) || 0;
-      groupTotals.set(g, (groupTotals.get(g) || 0) + v);
-      matrix.set(`${g}||${d}`, (matrix.get(`${g}||${d}`) || 0) + v);
-    }
-
-    const groups = [...groupTotals.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map((e) => e[0]);
-
-    const series = groups.map((g) => ({
-      name: g,
-      type: "bar",
-      stack: "canon",
-      barMaxWidth: 20,
-      itemStyle: { color: COLORS.conceptPalette[g] || COLORS.grayBar },
-      data: depCodes.map((d) => Number(((matrix.get(`${g}||${d}`) || 0) / 1e6).toFixed(2))),
-    }));
-
-    const chart = getChart("chart-cmp-acum");
-    chart.setOption(
-      {
-        animationDuration: 350,
-        legend: { top: 0, type: "scroll", textStyle: { fontSize: 11, color: COLORS.ink } },
-        grid: { left: 10, right: 20, top: 36, bottom: 42, containLabel: true },
-        tooltip: {
-          trigger: "axis",
-          axisPointer: { type: "shadow" },
-          formatter: (params) => {
-            const title = params[0].axisValue;
-            let tot = 0;
-            const lines = [`<strong>${escapeHtml(title)} (2012–2025)</strong>`];
-            for (const p of params) {
-              const s = (Number(p.value) || 0) * 1e6;
-              if (s <= 0) continue;
-              tot += s;
-              lines.push(`${p.marker}${escapeHtml(p.seriesName)}: <strong>${fmtSolesM(s, 1)}</strong>`);
-            }
-            lines.push(`<strong>Total acumulado: ${fmtSolesM(tot, 1)}</strong>`);
-            return lines.join("<br/>");
-          },
-        },
-        xAxis: {
-          type: "value",
-          name: "S/ millones",
-          nameLocation: "middle",
-          nameGap: 25,
-          splitNumber: window.innerWidth < 520 ? 4 : 5,
-          nameTextStyle: { fontSize: 10.5, color: COLORS.muted },
-          axisLabel: { formatter: (v) => fmtNum(v, 0), fontSize: 11, color: COLORS.muted },
-          splitLine: { lineStyle: { color: "#EEF0F3" } },
-        },
-        yAxis: {
-          type: "category",
-          data: compRows.map((c) => depLabel(c.dep_code, c.departamento)),
-          axisLine: { lineStyle: { color: "#D5DAE0" } },
-          axisLabel: {
-            fontSize: 11.5,
-            color: COLORS.ink,
-            formatter: (name) => (name === "Cusco" || name === "Ica" ? `{focal|${name}}` : name),
-            rich: { focal: { fontWeight: 700, color: COLORS.redDark } },
-          },
-        },
-        series,
-      },
-      true
-    );
   }
 
   // --------------------------------------------------------------------------
