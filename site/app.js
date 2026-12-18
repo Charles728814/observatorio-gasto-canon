@@ -2939,10 +2939,12 @@
 
     const umbralHoy = document.getElementById("proy-alerta-umbral-hoy");
     if (umbralHoy) {
-      umbralHoy.textContent =
-        cfg.fraccion < 1
-          ? `Umbral al ${cutoffDmy}: ${fmtPct(cfg.umbralPct, 1)} (${fmtNum(cfg.fraccion * 100, 1)} % del año transcurrido)`
-          : `Año cerrado: umbral de ${fmtPct(cfg.umbralPct, 0)}`;
+      const aplicado = cfg.fraccion < 1
+        ? `<span class="umbral-valor">Se aplica hoy: ${escapeHtml(fmtPct(cfg.umbralPct, 1))}</span>` +
+          `<span class="umbral-nota">La meta, en proporción al año transcurrido (${escapeHtml(fmtNum(cfg.fraccion * 100, 1))} % al ${escapeHtml(cutoffDmy)})</span>`
+        : `<span class="umbral-valor">Se aplica: ${escapeHtml(fmtPct(cfg.umbralPct, cfg.umbralPct % 1 ? 1 : 0))}</span>` +
+          `<span class="umbral-nota">Año cerrado: la meta completa</span>`;
+      umbralHoy.innerHTML = aplicado;
     }
 
     const cutoffTag = document.getElementById("proy-alert-cutoff-tag");

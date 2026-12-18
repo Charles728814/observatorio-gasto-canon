@@ -619,9 +619,24 @@ body {
 }
 
 .alert-umbral-hoy {
-  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 10px;
+  border-left: 3px solid var(--ge-red);
+  background: var(--ge-red-soft);
+  border-radius: 4px;
+}
+
+.alert-umbral-hoy .umbral-valor {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ge-red-dark);
+}
+
+.alert-umbral-hoy .umbral-nota {
+  font-size: 11px;
   color: var(--ge-muted);
-  padding-bottom: 8px;
 }
 
 .pill-generico {
