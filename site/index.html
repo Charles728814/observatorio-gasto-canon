@@ -26,10 +26,10 @@
     <nav class="tabs-bar" aria-label="Secciones del observatorio">
       <div class="container tabs-inner" role="tablist">
         <button class="tab-btn active" role="tab" aria-selected="true" data-tab="resumen" id="tab-btn-resumen">1. Resumen</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="gasto" id="tab-btn-gasto">2. ¿En qué se gasta?</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="territorio" id="tab-btn-territorio">3. Territorio</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="comparacion" id="tab-btn-comparacion">4. Comparación</button>
-        <button class="tab-btn" role="tab" aria-selected="false" data-tab="tendencia" id="tab-btn-tendencia">5. Tendencia 2012–2026</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="tendencia" id="tab-btn-tendencia">2. Tendencia 2012–2026</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="gasto" id="tab-btn-gasto">3. ¿En qué se gasta?</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="territorio" id="tab-btn-territorio">4. Territorio</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="comparacion" id="tab-btn-comparacion">5. Comparación</button>
         <button class="tab-btn" role="tab" aria-selected="false" data-tab="proyectos" id="tab-btn-proyectos">6. Proyectos</button>
         <button class="tab-btn tab-btn-meta" role="tab" aria-selected="false" data-tab="metodologia" id="tab-btn-metodologia">Metodología</button>
       </div>
@@ -91,7 +91,60 @@
       </div>
     </section>
 
-    <!-- PESTAÑA 2: ¿EN QUÉ SE GASTA? -->
+    <!-- PESTAÑA 2: TENDENCIA 2012-2026 (solo la región elegida en el mapa del Resumen) -->
+    <section id="panel-tendencia" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-tendencia">
+      <div id="ten-placeholder" class="chart-card res-placeholder">
+        <h2>Seleccione una región en el mapa del Resumen</h2>
+        <p>La tendencia se muestra solo para la región elegida en el mapa de la pestaña <strong>1. Resumen</strong> (por ahora, <strong>Cusco</strong> o <strong>Ica</strong>).</p>
+        <button type="button" class="btn-secondary" id="ten-go-resumen">Ir al mapa del Resumen</button>
+      </div>
+
+      <div id="ten-content" class="hidden">
+      <div class="controls-bar">
+        <div class="control-group">
+          <label for="ten-ambito">Ámbito</label>
+          <select id="ten-ambito"></select>
+        </div>
+        <div class="control-group control-wide hidden" id="ten-muni-group">
+          <label for="ten-muni">Municipalidad</label>
+          <select id="ten-muni"></select>
+        </div>
+        <div class="controls-spacer"></div>
+        <button type="button" class="btn-secondary" id="btn-csv-tendencia">Descargar CSV</button>
+      </div>
+
+      <div id="ten-notice" class="notice-box hidden"></div>
+
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="ten-chart-montos-title">PIM y devengado anuales (2012–2026)</h2>
+          <p class="chart-unit" id="ten-chart-montos-unit">Unidad: S/ millones. Los años sin registro SIAF (p. ej. distritos creados después de 2012) se muestran como huecos vacíos.</p>
+        </div>
+        <div id="chart-ten-montos" class="chart-box chart-medium"></div>
+        <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos), en soles corrientes. Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="ten-chart-avance-title">Avance de ejecución anual (% del PIM), 2012–2026</h2>
+          <p class="chart-unit">Unidad: porcentaje (%). Línea roja: gobierno seleccionado. Línea discontinua: promedio ponderado nacional del mismo nivel.</p>
+        </div>
+        <div id="chart-ten-avance" class="chart-box chart-medium"></div>
+        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+
+      <article class="chart-card">
+        <div class="chart-header">
+          <h2 id="ten-chart-mensual-title">Diferencia del avance acumulado de 2026 frente al promedio 2022–2025, por mes</h2>
+          <p class="chart-unit" id="ten-chart-mensual-unit">Unidad: puntos porcentuales (pp) del avance acumulado (% del PIM anual); promedio simple de 2022–2025.</p>
+        </div>
+        <div id="chart-ten-mensual" class="chart-box chart-medium"></div>
+        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+      </article>
+      </div>
+    </section>
+
+    <!-- PESTAÑA 3: ¿EN QUÉ SE GASTA? -->
     <section id="panel-gasto" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-gasto">
       <div class="controls-bar">
         <div class="control-group">
@@ -159,7 +212,7 @@
       </div>
     </section>
 
-    <!-- PESTAÑA 3: TERRITORIO -->
+    <!-- PESTAÑA 4: TERRITORIO -->
     <section id="panel-territorio" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-territorio">
       <div class="controls-bar">
         <div class="control-group">
@@ -234,12 +287,12 @@
               <tbody id="ter-tbody"></tbody>
             </table>
           </div>
-          <p class="table-footnote">Haga clic en un encabezado para ordenar o en una fila para ver el detalle en la pestaña 2. Per cápita en S/ por habitante; Canon (S/ M): transferencias acreditadas de canon, regalías y FOCAM. En pantallas angostas la primera columna permanece fija al desplazar.</p>
+          <p class="table-footnote">Haga clic en un encabezado para ordenar o en una fila para ver el detalle en la pestaña 3. Per cápita en S/ por habitante; Canon (S/ M): transferencias acreditadas de canon, regalías y FOCAM. En pantallas angostas la primera columna permanece fija al desplazar.</p>
         </article>
       </div>
     </section>
 
-    <!-- PESTAÑA 4: COMPARACIÓN -->
+    <!-- PESTAÑA 5: COMPARACIÓN -->
     <section id="panel-comparacion" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-comparacion">
       <div class="controls-bar">
         <div class="control-group">
@@ -310,69 +363,6 @@
             <tbody id="cmp-tbody"></tbody>
           </table>
         </div>
-      </article>
-    </section>
-
-    <!-- PESTAÑA 5: TENDENCIA 2012-2026 -->
-    <section id="panel-tendencia" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-tendencia">
-      <div class="controls-bar">
-        <div class="control-group">
-          <label for="ten-ambito">Ámbito</label>
-          <select id="ten-ambito">
-            <option value="GR_446">GR Cusco</option>
-            <option value="MDEP_08">Municipalidades de Cusco (agregado)</option>
-            <option value="GR_449">GR Ica</option>
-            <option value="MDEP_11">Municipalidades de Ica (agregado)</option>
-            <option value="MUNI_08">Municipalidad específica de Cusco…</option>
-            <option value="MUNI_11">Municipalidad específica de Ica…</option>
-          </select>
-        </div>
-        <div class="control-group control-wide hidden" id="ten-muni-group">
-          <label for="ten-muni">Municipalidad</label>
-          <select id="ten-muni"></select>
-        </div>
-        <div class="controls-spacer"></div>
-        <button type="button" class="btn-secondary" id="btn-csv-tendencia">Descargar CSV</button>
-      </div>
-
-      <div id="ten-notice" class="notice-box hidden"></div>
-
-      <article class="chart-card">
-        <div class="chart-header">
-          <h2 id="ten-chart-montos-title">PIM y devengado anuales (2012–2026)</h2>
-          <p class="chart-unit" id="ten-chart-montos-unit">Unidad: S/ millones. Los años sin registro SIAF (p. ej. distritos creados después de 2012) se muestran como huecos vacíos.</p>
-        </div>
-        <div id="chart-ten-montos" class="chart-box chart-medium"></div>
-        <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos), en soles corrientes. Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
-      </article>
-
-      <div class="charts-grid two-col">
-        <article class="chart-card">
-          <div class="chart-header">
-            <h2 id="ten-chart-avance-title">Avance de ejecución anual (% del PIM), 2012–2026</h2>
-            <p class="chart-unit">Unidad: porcentaje (%). Línea roja: gobierno seleccionado. Línea discontinua: promedio ponderado nacional del mismo nivel.</p>
-          </div>
-          <div id="chart-ten-avance" class="chart-box chart-medium"></div>
-          <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
-        </article>
-
-        <article class="chart-card">
-          <div class="chart-header">
-            <h2 id="ten-chart-pc-title">Gasto per cápita anual (2012–2026)</h2>
-            <p class="chart-unit" id="ten-chart-pc-unit">Unidad: S/ por habitante. Los periodos sin dato poblacional (2012–2017 a nivel distrital y en la referencia nacional GR sin Lima Metropolitana) muestran el hueco sin interpolación.</p>
-          </div>
-          <div id="chart-ten-pc" class="chart-box chart-medium"></div>
-          <p class="chart-source">Fuente: MEF – SIAF (Datos Abiertos) e INEI (población distrital/provincial 2018–2026 y departamental 2012–2026). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
-        </article>
-      </div>
-
-      <article class="chart-card">
-        <div class="chart-header">
-          <h2 id="ten-chart-mensual-title">Curva mensual acumulada de ejecución (% del PIM anual), enero–diciembre</h2>
-          <p class="chart-unit" id="ten-chart-mensual-unit">Unidad: porcentaje acumulado del PIM anual (%). Trazo grueso rojo: año en curso (2026). Trazos finos grises: años anteriores (2012–2025).</p>
-        </div>
-        <div id="chart-ten-mensual" class="chart-box chart-medium"></div>
-        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos – Devengado Mensual). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
       </article>
     </section>
 

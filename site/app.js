@@ -662,7 +662,7 @@
     }
   }
 
-  function selectResumenRegion(depCode) {
+  function selectResumenRegion(depCode, { render = true } = {}) {
     state.resSelectedDep = depCode;
     for (const chip of document.querySelectorAll(".region-chip")) {
       const on = chip.dataset.dep === depCode;
@@ -671,6 +671,8 @@
     }
     document.getElementById("res-placeholder").classList.add("hidden");
     document.getElementById("res-content").classList.remove("hidden");
+    // Desde Tendencia solo se sincroniza; el Resumen se redibuja al abrir su pestaña
+    if (!render) return;
     renderResumen().then(() => {
       // En pantallas angostas el mapa va arriba: llevar la vista al detalle
       if (window.innerWidth <= 960) {
@@ -909,7 +911,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // PESTAÑA 2: ¿EN QUÉ SE GASTA?
+  // PESTAÑA 3: ¿EN QUÉ SE GASTA?
   // --------------------------------------------------------------------------
   function populateGasProvincias(depCode) {
     const provSel = document.getElementById("gas-provincia");
@@ -1439,7 +1441,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // PESTAÑA 3: TERRITORIO (Mapa GeoJSON + Tabla ordenable/buscable + CSV)
+  // PESTAÑA 4: TERRITORIO (Mapa GeoJSON + Tabla ordenable/buscable + CSV)
   // --------------------------------------------------------------------------
   const TER_INDICATORS = {
     avance_pct: {
@@ -1711,7 +1713,7 @@
               statusLine,
               `PIM: ${fmtSolesM(rec.pim, 2)} | Devengado: ${fmtSolesM(rec.devengado, 2)}`,
               `Avance: ${fmtPct(rec.avance_pct, 1)} | Per cápita: ${fmtPerCapita(rec.gasto_per_capita)}`,
-              `<span style="color:#5A626E;font-size:11px">Clic en el distrito para ver desagregación en pestaña 2</span>`,
+              `<span style="color:#5A626E;font-size:11px">Clic en el distrito para ver desagregación en pestaña 3</span>`,
             ].join("<br/>");
           },
         },
@@ -1890,7 +1892,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // PESTAÑA 4: COMPARACIÓN
+  // PESTAÑA 5: COMPARACIÓN
   // --------------------------------------------------------------------------
   const CMP_INDICATORS = {
     avance_pct: { label: "Avance de ejecución (% del PIM)", unit: "%", scaleM: false, dec: 1, suffix: " %" },
@@ -2257,8 +2259,21 @@
   }
 
   // --------------------------------------------------------------------------
-  // PESTAÑA 5: TENDENCIA 2012-2026
+  // PESTAÑA 2: TENDENCIA 2012-2026 (solo la región elegida en el mapa del Resumen)
   // --------------------------------------------------------------------------
+  const TEN_REGION_NOMBRE = { "08": "Cusco", "11": "Ica" };
+
+  // Ámbito: solo Cusco o Ica (gobierno regional); sincronizado con el mapa del Resumen
+  function populateTenAmbitos(depCode) {
+    const sel = document.getElementById("ten-ambito");
+    if (!sel.options.length) {
+      sel.replaceChildren(
+        ...["08", "11"].map((dep) => new Option(TEN_REGION_NOMBRE[dep], dep))
+      );
+    }
+    sel.value = depCode;
+  }
+
   function populateTenMunis(depCode) {
     const sel = document.getElementById("ten-muni");
     sel.innerHTML = "";
@@ -2279,7 +2294,18 @@
   }
 
   async function renderTendencia() {
-    const ambito = document.getElementById("ten-ambito").value;
+    const depSel = state.resSelectedDep;
+    const tenPlaceholder = document.getElementById("ten-placeholder");
+    const tenContent = document.getElementById("ten-content");
+    if (!depSel || !RES_REGIONES[depSel]) {
+      tenPlaceholder.classList.remove("hidden");
+      tenContent.classList.add("hidden");
+      return;
+    }
+    tenPlaceholder.classList.add("hidden");
+    tenContent.classList.remove("hidden");
+    populateTenAmbitos(depSel);
+    const ambito = RES_REGIONES[depSel];
     const moneda = "corriente"; // todo el sitio en soles corrientes
     const muniGroup = document.getElementById("ten-muni-group");
     const years = state.resumenNacional.metadata.anios_disponibles.map(Number);
@@ -2343,9 +2369,6 @@
     const notice = document.getElementById("ten-notice");
     const notes = [];
     if (isDistrict) {
-      notes.push(
-        "El gasto per cápita distrital cubre 2018–2026 según la serie oficial del INEI; 2012–2017 se muestra como hueco («Sin dato») sin interpolación."
-      );
       if (metaGob && Number(metaGob.primer_anio) > years[0]) {
         notes.push(
           `${gobLabel} registra datos SIAF desde ${metaGob.primer_anio} (distrito creado después de 2012); los años anteriores aparecen vacíos.`
@@ -2384,7 +2407,6 @@
         grid: { left: 64, right: 20, top: 34, bottom: 28 },
         tooltip: {
           trigger: "axis",
-          axisPointer: { type: "shadow" },
           formatter: (params) => {
             const y = Number(params[0].axisValue);
             const r = byYear.get(y);
@@ -2415,16 +2437,22 @@
         series: [
           {
             name: "PIM",
-            type: "bar",
-            barMaxWidth: 18,
-            itemStyle: { color: COLORS.grayLight, borderRadius: [3, 3, 0, 0] },
+            type: "line",
+            connectNulls: false,
+            symbol: "circle",
+            symbolSize: 6,
+            lineStyle: { color: COLORS.ink, width: 2.2 },
+            itemStyle: { color: COLORS.ink },
             data: pimSeries,
           },
           {
             name: "Devengado",
-            type: "bar",
-            barMaxWidth: 18,
-            itemStyle: { color: COLORS.red, borderRadius: [3, 3, 0, 0] },
+            type: "line",
+            connectNulls: false,
+            symbol: "circle",
+            symbolSize: 6,
+            lineStyle: { color: COLORS.red, width: 2.6 },
+            itemStyle: { color: COLORS.red },
             data: devSeries,
           },
         ],
@@ -2498,203 +2526,140 @@
       true
     );
 
-    // 5C. Gasto per cápita anual (2012-2026) — muestra hueco 2012-2017 sin interpolar!
-    document.getElementById("ten-chart-pc-title").textContent =
-      `Gasto per cápita anual (2012–2026) — ${gobLabel} (${monedaLabel})`;
-    const pcGob = years.map((y) => {
-      const r = byYear.get(y);
-      return getAmount(r, "gasto_per_capita", moneda);
-    });
-    const pcNac = years.map((y) => {
-      const p = getPromNacional(y, nivelRef);
-      return getAmount(p, "gasto_per_capita", moneda);
-    });
-
-    getChart("chart-ten-pc").setOption(
-      {
-        animationDuration: 350,
-        legend: { top: 0, textStyle: { fontSize: 11.5, color: COLORS.ink } },
-        grid: { left: 66, right: 20, top: 34, bottom: 28 },
-        tooltip: {
-          trigger: "axis",
-          formatter: (params) => {
-            const y = params[0].axisValue;
-            const lines = [`<strong>${y}</strong>`];
-            for (const p of params) {
-              lines.push(
-                `${p.marker}${escapeHtml(p.seriesName)}: <strong>${isNum(p.value) ? `S/ ${fmtNum(p.value, 2)} / hab.` : "Sin dato"}</strong>`
-              );
-            }
-            return lines.join("<br/>");
-          },
-        },
-        xAxis: {
-          type: "category",
-          data: years.map(String),
-          axisLabel: { color: COLORS.ink, fontSize: 11 },
-          axisLine: { lineStyle: { color: "#D5DAE0" } },
-        },
-        yAxis: {
-          type: "value",
-          name: "S/ hab.",
-          nameTextStyle: { color: COLORS.muted, fontSize: 10.5 },
-          axisLabel: { formatter: (v) => fmtNum(v, 0), color: COLORS.muted, fontSize: 11 },
-          splitLine: { lineStyle: { color: "#EEF0F3" } },
-        },
-        series: [
-          {
-            name: gobLabel,
-            type: "line",
-            connectNulls: false,
-            symbol: "circle",
-            symbolSize: 6,
-            lineStyle: { color: COLORS.red, width: 2.6 },
-            itemStyle: { color: COLORS.red },
-            data: pcGob,
-            markArea: isDistrict
-              ? {
-                  silent: true,
-                  itemStyle: { color: "rgba(230, 232, 236, 0.55)" },
-                  label: {
-                    show: true,
-                    position: "insideTop",
-                    color: COLORS.muted,
-                    fontSize: 10.5,
-                  },
-                  data: [[{ name: "Sin dato INEI (2012–2017)", xAxis: "2012" }, { xAxis: "2017" }]],
-                }
-              : undefined,
-          },
-          {
-            name: nivelRef === "R" ? "Nacional GR" : "Nacional municipal",
-            type: "line",
-            connectNulls: false,
-            symbol: "none",
-            lineStyle: { color: COLORS.ink, width: 1.8, type: "dashed" },
-            itemStyle: { color: COLORS.ink },
-            data: pcNac,
-          },
-        ],
-      },
-      true
-    );
-
-    // 5D. Curva mensual acumulada (% del PIM anual): año en curso trazo grueso rojo, previos gris fino
+    // 5D. Diferencia mensual (pp) entre el avance acumulado del año en curso y el promedio
+    // simple de los cuatro años anteriores en el mismo mes. En el mes de corte parcial,
+    // los años anteriores se prorratean al mismo día (misma regla que el Resumen).
+    const prevYears = years.filter((y) => y >= currentYear - 4 && y < currentYear);
+    const prevLabel = `${currentYear - 4}–${currentYear - 1}`;
     document.getElementById("ten-chart-mensual-title").textContent =
-      `Curva mensual acumulada de ejecución (% del PIM anual), enero–diciembre — ${gobLabel}`;
+      `Diferencia del avance acumulado de ${currentYear} frente al promedio ${prevLabel}, por mes — ${gobLabel}`;
     const mensualUnitEl = document.getElementById("ten-chart-mensual-unit");
     if (mensualUnitEl) {
       const partialNote = isPartialCutoffMonth
-        ? `; ${cutoffMonthShort} parcial, corte ${cutoffShort}`
+        ? ` ${cutoffMonthShort}: al ${cutoffShort} en todos los años (prorrateado en los años anteriores).`
         : "";
       mensualUnitEl.textContent =
-        `Unidad: porcentaje acumulado del PIM anual (%). Trazo grueso rojo: año en curso (${currentYear}${partialNote}). Trazos finos grises: años anteriores (${years[0]}–${currentYear - 1}).`;
+        `Unidad: puntos porcentuales (pp) del avance acumulado (% del PIM anual); promedio simple de ${prevLabel}.${partialNote}`;
     }
 
-    const mensualSeries = [];
-    for (const y of years) {
+    const acumPct = (y) => {
       const r = byYear.get(y);
       const arr = mensualMap[String(y)];
-      if (!r || !isNum(r.pim) || Number(r.pim) <= 0 || !arr || !arr.length) continue;
+      if (!r || !isNum(r.pim) || Number(r.pim) <= 0 || !arr || !arr.length) return null;
       const pim = Number(r.pim);
-      const isCurrent = y === currentYear;
-      const isPrev = y === currentYear - 1;
-      const pctArr = arr.map((acumVal, idx) => {
-        if (isCurrent && idx + 1 > cutoffMonth) return null;
-        const val = Number(((Number(acumVal) / pim) * 100).toFixed(2));
-        if (isCurrent && isPartialCutoffMonth && idx + 1 === cutoffMonth) {
-          return {
-            value: val,
-            symbol: "emptyCircle",
-            symbolSize: 8,
-            itemStyle: { color: "#FFFFFF", borderColor: COLORS.red, borderWidth: 2.5 },
-            label: {
-              show: true,
-              position: "top",
-              align: "right",
-              distance: 8,
-              formatter: `${cutoffMonthShort} parcial\n(corte ${cutoffShort})`,
-              color: COLORS.redDark,
-              fontSize: 10,
-              fontWeight: 600,
-              backgroundColor: "rgba(255,255,255,0.9)",
-              borderColor: "#F2C6C4",
-              borderWidth: 1,
-              borderRadius: 4,
-              padding: [2, 5],
-            },
-          };
-        }
-        return val;
-      });
-      mensualSeries.push({
-        name: String(y),
-        type: "line",
-        connectNulls: false,
-        showSymbol: isCurrent,
-        symbolSize: isCurrent ? 5 : 3,
-        z: isCurrent ? 10 : isPrev ? 5 : 2,
-        lineStyle: {
-          color: isCurrent ? COLORS.red : isPrev ? COLORS.grayPrev : COLORS.grayLine,
-          width: isCurrent ? 3.4 : isPrev ? 1.8 : 1.1,
-        },
-        itemStyle: {
-          color: isCurrent ? COLORS.red : isPrev ? COLORS.grayPrev : COLORS.grayLine,
-        },
-        emphasis: { focus: "series", lineStyle: { width: isCurrent ? 4 : 2.2 } },
-        data: pctArr,
-      });
-    }
+      return arr.map((v) => (isNum(v) ? (Number(v) / pim) * 100 : null));
+    };
+    const valorPrevio = (pct, y, idx) => {
+      const v = pct[idx];
+      if (!isNum(v)) return null;
+      if (isPartialCutoffMonth && idx === cutoffMonth - 1) {
+        const base = idx > 0 ? pct[idx - 1] : 0;
+        if (!isNum(base)) return null;
+        return base + ((v - base) * cutoffDay) / new Date(y, cutoffMonth, 0).getDate();
+      }
+      return v;
+    };
+    const fmtPp = (v) => {
+      const r = Math.round(v * 10) / 10;
+      const sign = r > 0 ? "+" : r < 0 ? "−" : "";
+      return `${sign}${fmtNum(Math.abs(r), 1)}`;
+    };
+    const curPct = acumPct(currentYear);
+    const prevPcts = prevYears.map((y) => ({ y, pct: acumPct(y) })).filter((o) => o.pct);
+    const difRows = MESES_CORTOS.map((mes, idx) => {
+      const cur = curPct && idx < cutoffMonth ? curPct[idx] : null;
+      const previos = prevPcts
+        .map((o) => ({ y: o.y, v: valorPrevio(o.pct, o.y, idx) }))
+        .filter((o) => isNum(o.v));
+      if (!isNum(cur) || !previos.length) return { mes, idx, cur: null, prom: null, dif: null, previos };
+      const prom = previos.reduce((s, o) => s + o.v, 0) / previos.length;
+      return { mes, idx, cur, prom, dif: cur - prom, previos };
+    });
+
+    // Eje en múltiplos redondos; al menos 0–10 pp (y −5 si hay valores negativos) para no
+    // exagerar diferencias pequeñas y leer Cusco e Ica en una escala comparable.
+    const difVals = difRows.filter((r) => isNum(r.dif)).map((r) => r.dif);
+    const difRange = difVals.length ? Math.max(...difVals) - Math.min(0, ...difVals) : 0;
+    const difStep = difRange > 30 ? 10 : 5;
+    const difMax = Math.max(10, Math.ceil(Math.max(0, ...difVals) / difStep) * difStep);
+    const difMin = difVals.some((v) => v < 0)
+      ? Math.min(-5, Math.floor(Math.min(...difVals) / difStep) * difStep)
+      : 0;
 
     getChart("chart-ten-mensual").setOption(
       {
         animationDuration: 350,
-        legend: {
-          top: 0,
-          type: "scroll",
-          textStyle: { fontSize: 11, color: COLORS.ink },
-        },
-        grid: { left: 52, right: 26, top: 36, bottom: 28 },
+        grid: { left: 56, right: 26, top: 24, bottom: 28 },
         tooltip: {
           trigger: "axis",
+          axisPointer: { type: "shadow" },
           formatter: (params) => {
-            const mes = params[0].axisValue;
-            const mesIdx = params[0].dataIndex;
-            const isPartialSlot = isPartialCutoffMonth && mesIdx === cutoffMonth - 1;
-            const sorted = [...params]
-              .filter((p) => isNum(p.value))
-              .sort((a, b) => Number(b.seriesName) - Number(a.seriesName));
-            const lines = [`<strong>${escapeHtml(mes)} — ${escapeHtml(gobLabel)}</strong>`];
-            for (const p of sorted.slice(0, 8)) {
-              const isCurr = Number(p.seriesName) === currentYear;
-              const suffix =
-                isCurr && isPartialSlot
-                  ? ` (${cutoffMonthShort} parcial, corte ${cutoffShort})`
-                  : "";
-              lines.push(
-                `${p.marker}${isCurr ? "<strong>" : ""}${p.seriesName}${suffix}: ${fmtPct(p.value, 1)}${isCurr ? "</strong>" : ""}`
-              );
+            const row = difRows[params[0].dataIndex];
+            if (!row || !isNum(row.dif)) {
+              return `<strong>${escapeHtml(row ? row.mes : "")}</strong><br/>Sin datos`;
             }
-            if (sorted.length > 8) {
-              lines.push(`<span style="color:#5A626E;font-size:11px">(+${sorted.length - 8} años anteriores)</span>`);
-            }
-            return lines.join("<br/>");
+            const parcial =
+              isPartialCutoffMonth && row.idx === cutoffMonth - 1 ? ` (al ${cutoffShort})` : "";
+            return [
+              `<strong>${escapeHtml(row.mes)}${parcial} — ${escapeHtml(gobLabel)}</strong>`,
+              `${currentYear}: ${fmtPct(row.cur, 1)}`,
+              `Promedio ${prevLabel}: ${fmtPct(row.prom, 1)}`,
+              `<strong>Diferencia: ${fmtPp(row.dif)} pp</strong>`,
+              `<span style="color:#5A626E;font-size:11px">${row.previos
+                .map((o) => `${o.y}: ${fmtPct(o.v, 1)}`)
+                .join(" · ")}</span>`,
+            ].join("<br/>");
           },
         },
         xAxis: {
           type: "category",
           data: MESES_CORTOS,
           axisLabel: { color: COLORS.ink, fontSize: 11.5 },
-          axisLine: { lineStyle: { color: "#D5DAE0" } },
+          axisLine: { onZero: false, lineStyle: { color: "#D5DAE0" } },
+          axisTick: { show: false },
         },
         yAxis: {
           type: "value",
-          min: 0,
-          max: 100,
-          axisLabel: { formatter: (v) => `${v} %`, color: COLORS.muted, fontSize: 11 },
+          min: difMin,
+          max: difMax,
+          interval: difStep,
+          axisLabel: { formatter: (v) => `${fmtNum(v, 0)} pp`, color: COLORS.muted, fontSize: 11 },
           splitLine: { lineStyle: { color: "#EEF0F3" } },
         },
-        series: mensualSeries,
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 34,
+            data: difRows.map((r) =>
+              isNum(r.dif)
+                ? {
+                    value: Number(r.dif.toFixed(4)),
+                    itemStyle: {
+                      color: r.dif >= 0 ? COLORS.red : COLORS.grayPrev,
+                      borderRadius: r.dif >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+                    },
+                    label: { position: r.dif >= 0 ? "top" : "bottom" },
+                  }
+                : null
+            ),
+            label: {
+              show: true,
+              fontSize: 11,
+              color: COLORS.ink,
+              formatter: (p) => {
+                const row = difRows[p.dataIndex];
+                return row && isNum(row.dif) ? fmtPp(row.dif) : "";
+              },
+            },
+            markLine: {
+              silent: true,
+              symbol: "none",
+              label: { show: false },
+              lineStyle: { color: COLORS.ink, width: 1, type: "solid" },
+              data: [{ yAxis: 0 }],
+            },
+          },
+        ],
       },
       true
     );
@@ -3550,7 +3515,7 @@
       populateYearSelect("cmp-anio", years, latestYear);
       populateYearSelect("proy-anio", years, latestYear);
 
-      // Selectores de Pestaña 2 y Pestaña 6
+      // Selectores de Pestaña 3 (¿En qué se gasta?) y Pestaña 6
       populateGasProvincias("08");
       populateProyGobiernos("08", "");
       populateMetodologia();
@@ -3570,7 +3535,7 @@
         chip.addEventListener("click", () => selectResumenRegion(chip.dataset.dep));
       }
 
-      // Eventos Pestaña 2
+      // Eventos Pestaña 3 (¿En qué se gasta?)
       document.getElementById("gas-region").addEventListener("change", (e) => {
         populateGasProvincias(e.target.value);
         renderGasto();
@@ -3583,7 +3548,7 @@
       document.getElementById("gas-gobierno").addEventListener("change", renderGasto);
       document.getElementById("gas-anio").addEventListener("change", renderGasto);
 
-      // Eventos Pestaña 3
+      // Eventos Pestaña 4 (Territorio)
       document.getElementById("ter-region").addEventListener("change", renderTerritorio);
       document.getElementById("ter-anio").addEventListener("change", renderTerritorio);
       document.getElementById("ter-indicador").addEventListener("change", renderTerritorio);
@@ -3605,13 +3570,17 @@
         });
       }
 
-      // Eventos Pestaña 4
+      // Eventos Pestaña 5 (Comparación)
       document.getElementById("cmp-nivel").addEventListener("change", renderComparacion);
       document.getElementById("cmp-anio").addEventListener("change", renderComparacion);
       document.getElementById("cmp-indicador").addEventListener("change", renderComparacion);
 
-      // Eventos Pestaña 5
-      document.getElementById("ten-ambito").addEventListener("change", renderTendencia);
+      // Eventos Pestaña 2 (Tendencia)
+      document.getElementById("ten-go-resumen").addEventListener("click", () => switchTab("resumen"));
+      document.getElementById("ten-ambito").addEventListener("change", (e) => {
+        selectResumenRegion(e.target.value, { render: false });
+        renderTendencia();
+      });
       document.getElementById("ten-muni").addEventListener("change", renderTendencia);
 
       // Eventos Pestaña 6 (Proyectos)
