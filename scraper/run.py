@@ -42,6 +42,7 @@ from scraper.config import (
     SERIES_START_YEAR,
 )
 from scraper.extract_year import YearExtraction, extract_year_from_zip
+from scraper.periodo import fin_de_mes, mes_cerrado_del_anio
 from scraper.geo_idep import fetch_and_simplify_boundaries
 from scraper.http_client import PoliteHttpClient
 from scraper.ipc_bcrp import fetch_ipc_lima
@@ -615,24 +616,50 @@ def process_years(
             except Exception as exc:
                 logger.warning("Transferencias %d no descargadas (%s); se continúa sin bloquear", year, exc)
 
+    # 1b. Periodo de análisis: solo meses cerrados según la fecha de corte de cada archivo.
+    #     Un año sin ningún mes cerrado (p. ej. 2027 descargado el 1 de enero) no se publica.
+    mes_por_anio: dict[int, int] = {}
+    for yr, _zp, info in list(downloaded_gasto):
+        mes = mes_cerrado_del_anio(info.cutoff_date, yr)
+        if mes == 0:
+            logger.info(
+                "Año %d sin meses cerrados (fuente al %s): no se publica todavía", yr, info.cutoff_date
+            )
+            downloaded_gasto.remove((yr, _zp, info))
+            downloaded_transf.pop(yr, None)
+            continue
+        mes_por_anio[yr] = mes
+        logger.info("Año %d: meses cerrados 1..%d (fuente al %s)", yr, mes, info.cutoff_date)
+    if not downloaded_gasto:
+        logger.info("Ningún año con meses cerrados; no hay nada que publicar")
+        return {"years_processed": [], "all_years": [], "validations": [], "json_files": 0, "latest_cutoff": ""}
+    years = [yr for yr, _zp, _info in downloaded_gasto]
+    max_requested = max(years)
+
     # 2. Extracción (en paralelo en CPU local si workers > 1 y varios años)
     extracted_by_year: dict[int, YearExtraction] = {}
     if workers > 1 and len(downloaded_gasto) > 1:
         logger.info("Extrayendo %d años en paralelo con %d procesos locales...", len(downloaded_gasto), workers)
         with ProcessPoolExecutor(max_workers=workers) as pool:
             futs = {
-                pool.submit(extract_year_from_zip, zp, yr): yr
+                pool.submit(extract_year_from_zip, zp, yr, mes_corte=mes_por_anio[yr]): yr
                 for yr, zp, _ in downloaded_gasto
             }
             for fut, yr in futs.items():
                 extracted_by_year[yr] = fut.result()
     else:
         for yr, zp, _ in downloaded_gasto:
-            extracted_by_year[yr] = extract_year_from_zip(zp, yr)
+            extracted_by_year[yr] = extract_year_from_zip(zp, yr, mes_corte=mes_por_anio[yr])
 
     # 3. Validación estricta año por año ANTES de mezclar o escribir nada
     for year, _zp, res_info in downloaded_gasto:
         ext = extracted_by_year[year]
+        # La regla "el devengado no disminuye" solo compara cortes del mismo periodo o
+        # posteriores: la publicación previa debe declarar su mes cerrado y no superar el nuevo.
+        prev_mes = cutoffs.get(str(year), {}).get("mes_cerrado")
+        comparable = (
+            is_incremental and prev_mes is not None and int(prev_mes) <= mes_por_anio[year]
+        )
         val = validate_year_tables(
             year=year,
             resumen=ext.resumen_gobiernos,
@@ -641,7 +668,7 @@ def process_years(
             generica=ext.gasto_generica,
             fuente_rubro=ext.gasto_fuente_rubro,
             mensual=ext.devengado_mensual,
-            prev_resumen=prev_resumen if is_incremental else None,
+            prev_resumen=prev_resumen if comparable else None,
             is_current_year=(year >= current_cal_year or (is_incremental and year == max_requested)),
         )
         validations.append(
@@ -658,13 +685,15 @@ def process_years(
         cutoffs[str(year)] = {
             "archivo": res_info.filename,
             "url": res_info.zip_url,
-            "fecha_corte": res_info.cutoff_date,
+            "fecha_corte": fin_de_mes(year, mes_por_anio[year]),
+            "mes_cerrado": mes_por_anio[year],
+            "fecha_fuente": res_info.cutoff_date,
             "last_modified_fuente": res_info.last_modified_raw,
         }
         if year in downloaded_transf:
             t_zip, t_info = downloaded_transf[year]
             try:
-                tf, td = extract_transferencias_year(t_zip, year)
+                tf, td = extract_transferencias_year(t_zip, year, mes_corte=mes_por_anio[year])
                 transf_focal_parts.append(tf)
                 transf_dep_parts.append(td)
                 cutoffs[str(year)]["transferencias_archivo"] = t_info.filename
@@ -787,6 +816,13 @@ def process_years(
         "anios_disponibles": all_years,
         "anio_en_curso": latest_year,
         "fecha_corte_ultimo_anio": latest_cutoff,
+        "mes_cerrado_ultimo_anio": cutoffs.get(str(latest_year), {}).get("mes_cerrado"),
+        "fecha_fuente_ultimo_anio": cutoffs.get(str(latest_year), {}).get("fecha_fuente", ""),
+        "criterio_periodo": (
+            "Solo meses cerrados: el año en curso suma el devengado y las transferencias "
+            "de enero al último mes completo antes de la fecha de la fuente MEF. "
+            "Actualización el día 1 de cada mes."
+        ),
         "actualizado_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "regiones_focales": FOCAL_DEPARTMENTS,
         "comparadores_canon": comparadores[comparadores["es_comparador"] == True]["departamento"].tolist(),

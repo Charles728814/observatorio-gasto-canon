@@ -120,8 +120,19 @@ def _compute_gov_metrics(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def extract_year_from_zip(zip_path: Path, year: int, chunksize: int = 250_000) -> YearExtraction:
-    """Lee un ZIP anual de Gasto-Devengado en chunks y construye todos los cortes agregados."""
+def extract_year_from_zip(
+    zip_path: Path, year: int, chunksize: int = 250_000, mes_corte: int = 12
+) -> YearExtraction:
+    """Lee un ZIP anual de Gasto-Devengado en chunks y construye todos los cortes agregados.
+
+    `mes_corte` es el último mes cerrado del año (1 a 12). Si es menor que 12, el
+    devengado se recalcula como la suma de enero a `mes_corte` y los meses
+    posteriores quedan fuera de todos los cortes (resumen, función, genérica,
+    fuente/rubro, mensual y proyectos). PIM, PIA y certificado son los de la
+    fecha de descarga: la fuente no los trae por mes.
+    """
+    if not 1 <= mes_corte <= 12:
+        raise ValueError(f"mes_corte fuera de rango para {year}: {mes_corte}")
     logger.info("Procesando %s (año %d)...", zip_path.name, year)
 
     acc: dict[str, list[pd.DataFrame]] = {
@@ -176,6 +187,13 @@ def extract_year_from_zip(zip_path: Path, year: int, chunksize: int = 250_000) -
                         chunk[col] = pd.to_numeric(chunk[col], errors="coerce").fillna(0.0)
                     else:
                         chunk[col] = 0.0
+
+                # Solo meses cerrados: el devengado anual pasa a ser enero..mes_corte
+                if mes_corte < 12:
+                    for col_name, mes_num in MONTH_COLUMNS:
+                        if mes_num > mes_corte:
+                            chunk[col_name] = 0.0
+                    chunk["MONTO_DEVENGADO_ANUAL"] = chunk[month_col_names].sum(axis=1)
 
                 chunk["RUBRO"] = chunk["RUBRO"].fillna("").str.strip().str.zfill(2)
                 chunk["GENERICA"] = chunk["GENERICA"].fillna("").str.strip()
@@ -626,6 +644,8 @@ def extract_year_from_zip(zip_path: Path, year: int, chunksize: int = 250_000) -
         pim_val = float(row.MONTO_PIM)
         cum = 0.0
         for col_name, mes_num in MONTH_COLUMNS:
+            if mes_num > mes_corte:
+                break
             val = float(getattr(row, col_name))
             cum += val
             mens_records.append(

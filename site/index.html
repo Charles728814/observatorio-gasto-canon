@@ -19,7 +19,7 @@
         </div>
       </div>
       <div class="cutoff-badge" id="cutoff-badge" aria-live="polite">
-        <span class="cutoff-label">Fecha de corte MEF</span>
+        <span class="cutoff-label">Datos al</span>
         <strong id="cutoff-date">Cargando…</strong>
       </div>
     </div>
@@ -554,7 +554,9 @@
             <ul>
               <li><strong>10 departamentos comparadores:</strong> Seleccionados como los 10 departamentos (excluidos Cusco e Ica) con mayor monto acumulado de transferencias acreditadas 2012–2025 de canon, regalías y FOCAM: <strong id="method-comparators-text">Áncash, Arequipa, Piura, Tacna, Moquegua, La Libertad, Cajamarca, Lima, Apurímac y Puno</strong>. Callao queda excluido porque casi todo su Rubro 18 proviene de la renta de aduanas.</li>
               <li><strong>Separación estricta por nivel de gobierno:</strong> Los Gobiernos Regionales se comparan solo contra Gobiernos Regionales (25 GR regulares; se excluye la Municipalidad Metropolitana de Lima, pliego 465 de régimen especial, y las Mancomunidades Regionales del sector 98). Las municipalidades se comparan solo contra municipalidades (se excluyen Mancomunidades Municipales <code>SEC_EJEC 35xxxx</code>).</li>
-              <li><strong>Pestaña Resumen – avance al mismo periodo:</strong> El avance del año en curso es el devengado acumulado a la fecha de corte entre el PIM vigente. Para años anteriores se toma el mismo periodo: devengado acumulado de enero al mes previo al de corte, más la fracción del devengado del mes de corte equivalente a los días transcurridos (prorrateo lineal, porque el MEF publica la ejecución por mes), entre el PIM final de ese año. El <strong>promedio nacional</strong> es el promedio simple del avance de los 25 Gobiernos Regionales en ese mismo periodo (cada GR pesa igual); la región de mayor y la de menor avance se eligen entre esos 25 GR, sin contar al GR seleccionado.</li>
+              <li><strong>Periodo de análisis: solo meses cerrados.</strong> El año en curso suma el devengado y las transferencias de enero al último mes completo (indicado en el encabezado); el mes en curso no se incluye hasta que termina. El PIM es el vigente a la fecha de descarga, porque el MEF no lo publica por mes.</li>
+              <li><strong>Pestaña Resumen – avance al mismo periodo:</strong> El avance del año en curso es el devengado acumulado de enero al último mes cerrado entre el PIM vigente. Para años anteriores se toma el devengado acumulado al cierre del mismo mes entre el PIM final de ese año. El ranking ordena a los 25 Gobiernos Regionales por ese avance; el <strong>promedio nacional</strong> es el promedio simple de los 25 (cada GR pesa igual).</li>
+              <li><strong>Pestaña Tendencia – diferencia mensual:</strong> Para cada mes cerrado, diferencia en puntos porcentuales entre el avance acumulado del año en curso y el promedio simple del avance acumulado de los cuatro años anteriores en el mismo mes.</li>
               <li><strong>Promedio ponderado y mediana:</strong> El promedio nacional ponderado equivale a la suma del devengado dividida por la suma del PIM; la mediana nacional resume la distribución típica cuando existen gobiernos con presupuestos muy dispares.</li>
             </ul>
           </section>
@@ -565,7 +567,7 @@
               <li><strong>Población distrital y ajuste de Lima Metropolitana (2012–2017):</strong> La serie oficial distrital y provincial del INEI cubre 2018–2026. Para 2012–2017 figuran como <em>Sin dato</em> (sin interpolación) el gasto per cápita distrital, el del GR Lima y los promedios ponderados de GR que descuentan la provincia de Lima (<code>1501</code>). Los demás 24 GR (incluidos GR Cusco y GR Ica) y los agregados municipales mantienen la serie completa 2012–2026.</li>
               <li><strong>Proyección poblacional 2026:</strong> Es una proyección oficial provisional del INEI sujeta a actualización con resultados censales definitivos.</li>
               <li><strong>Distritos creados después de 2012:</strong> Varios distritos de Cusco (entre ellos Megantoni en 2016; Inkawasi, Villa Virgen y Villa Kintiarina; y Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka en 2021) no registran ejecución SIAF en años anteriores a su creación; se presentan como <em>Sin dato</em>.</li>
-              <li><strong>Año en curso:</strong> Los montos de 2026 reflejan el corte acumulado a la fecha publicada por el MEF (indicada en el encabezado) y se actualizan automáticamente cada 3 días.</li>
+              <li><strong>Año en curso:</strong> Los montos de 2026 acumulan la ejecución hasta el último mes cerrado (indicado en el encabezado). El sitio se actualiza automáticamente el día 1 de cada mes.</li>
               <li><strong>Cortes del mapa territorial:</strong> Para porcentajes se utilizan intervalos fijos documentados (avance: &lt;50 %, 50–65 %, 65–75 %, 75–85 %, &gt;85 %; inversión y Rubro 18: tramos de 20 puntos porcentuales). Para montos per cápita y transferencias se usan quintiles (5 cuantiles iguales sobre distritos con dato válido).</li>
             </ul>
           </section>

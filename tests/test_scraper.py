@@ -21,9 +21,15 @@ from scraper.config import (
 )
 from scraper.extract_year import classify_muni_type, extract_year_from_zip
 from scraper.geo_idep import _simplify_geojson
+from scraper.periodo import fin_de_mes, mes_cerrado_del_anio, ultimo_mes_cerrado
 from scraper.mef_client import MefDatosAbiertosClient
 from scraper.run import _attach_population_and_deflator, _build_comparadores, _build_promedios_comparadores
-from scraper.transferencias import classify_transferencias_canon, is_canon_regalias_focam_code
+from scraper.transferencias import (
+    USECOLS_TRANSF,
+    classify_transferencias_canon,
+    extract_transferencias_year,
+    is_canon_regalias_focam_code,
+)
 from scraper.validators import ValidationError, validate_year_tables
 
 
@@ -369,6 +375,64 @@ class TestScraperExtractionAndValidation(unittest.TestCase):
             # Proyectos focales: incluye GR Cusco, GR Ica y Megantoni
             self.assertIn("2400001", set(ext.proyectos_focales["cui"]))
 
+    def test_periodo_solo_meses_cerrados(self) -> None:
+        # Archivo MEF del 01-12-2026 -> último mes cerrado: noviembre de 2026
+        self.assertEqual(ultimo_mes_cerrado("2026-12-01"), (2026, 11))
+        self.assertEqual(ultimo_mes_cerrado("2026-12-17"), (2026, 11))
+        self.assertEqual(mes_cerrado_del_anio("2026-12-01", 2026), 11)
+        # 1 de enero: se cierra el año anterior completo y el nuevo aún no se publica
+        self.assertEqual(ultimo_mes_cerrado("2027-01-01"), (2026, 12))
+        self.assertEqual(mes_cerrado_del_anio("2027-01-01", 2026), 12)
+        self.assertEqual(mes_cerrado_del_anio("2027-01-01", 2027), 0)
+        self.assertEqual(mes_cerrado_del_anio("2027-02-01", 2027), 1)
+        # Años cerrados siempre completos
+        self.assertEqual(mes_cerrado_del_anio("2026-12-01", 2025), 12)
+        self.assertEqual(fin_de_mes(2026, 11), "2026-11-30")
+        self.assertEqual(fin_de_mes(2028, 2), "2028-02-29")
+
+    def test_extract_year_corta_meses_no_cerrados(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            zp = _make_sample_gasto_zip(Path(td) / "2026-Gasto-Devengado-Diario.zip", 2026)
+            ext = extract_year_from_zip(zp, 2026, mes_corte=1)
+            # Megantoni: enero 300, febrero 400 -> con corte en enero, devengado = 300 (30 % de 1000)
+            meg = ext.resumen_gobiernos[ext.resumen_gobiernos["gob_id"] == "M_301884"].iloc[0]
+            self.assertAlmostEqual(float(meg["devengado"]), 300.0)
+            self.assertAlmostEqual(float(meg["avance_pct"]), 30.0)
+            # La curva mensual solo trae los meses cerrados
+            m_meg = ext.devengado_mensual[ext.devengado_mensual["gob_id"] == "M_301884"]
+            self.assertEqual(sorted(m_meg["mes"].unique().tolist()), [1])
+            self.assertEqual(int(ext.devengado_mensual["mes"].max()), 1)
+            # Proyectos y genérica usan el mismo devengado recortado
+            proj = ext.proyectos_focales[ext.proyectos_focales["cui"] == "2400001"]
+            self.assertAlmostEqual(float(proj["devengado"].sum()), 300.0)
+            gen = ext.gasto_generica[ext.gasto_generica["gob_id"] == "M_301884"]
+            self.assertAlmostEqual(float(gen["devengado"].sum()), 300.0)
+            with self.assertRaises(ValueError):
+                extract_year_from_zip(zp, 2026, mes_corte=0)
+
+    def test_transferencias_solo_meses_cerrados(self) -> None:
+        base = {c: "" for c in USECOLS_TRANSF}
+        base.update(
+            ANO_PRC="2026", TIPO_ENTIDAD="R", PLIEGO="446", SEC_EJEC="", EJECUTORA_NOMBRE="GR CUSCO",
+            DEPARTAMENTO_EJECUTORA="08", RUBRO="18", RUBRO_NOMBRE="CANON", RECURSO="010",
+            RECURSO_NOMBRE="CANON GASIFERO", MONTO_AUTORIZADO="0",
+        )
+        rows = [dict(base, MES_PRC=str(m), MONTO_ACREDITADO=str(100 * m)) for m in (10, 11, 12)]
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=USECOLS_TRANSF)
+        w.writeheader()
+        w.writerows(rows)
+        with tempfile.TemporaryDirectory() as td:
+            zp = Path(td) / "2026-Transferencias.zip"
+            with zipfile.ZipFile(zp, "w") as zf:
+                zf.writestr("2026-Transferencias.csv", buf.getvalue().encode("utf-8"))
+            tf_all, _ = extract_transferencias_year(zp, 2026)
+            tf_nov, td_nov = extract_transferencias_year(zp, 2026, mes_corte=11)
+        self.assertAlmostEqual(float(tf_all["monto_acreditado"].sum()), 3300.0)
+        # Con noviembre como último mes cerrado, diciembre (1200) queda fuera
+        self.assertAlmostEqual(float(tf_nov["monto_acreditado"].sum()), 2100.0)
+        self.assertAlmostEqual(float(td_nov["monto_acreditado"].sum()), 2100.0)
+
     def test_validation_rejects_pim_drop_dev_decrease_and_missing_munis(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             zp = _make_sample_gasto_zip(Path(td) / "2026-Gasto-Devengado-Diario.zip", 2026)
@@ -666,6 +730,14 @@ class TestProcessedDataIntegrity(unittest.TestCase):
         for gid in ("GR_446", "GR_449", "MDEP_08", "MDEP_11"):
             val = float(df[(df["anio"] == 2026) & (df["gob_id"] == gid)]["canon_regalias_focam_acreditado"].iloc[0])
             self.assertGreater(val, 0.0, f"{gid} debería tener transferencias canon/regalías/FOCAM > 0 en 2026")
+
+        # Solo meses cerrados: la curva mensual del año en curso termina en el mes cerrado declarado
+        meta = json.loads((DATA_PROCESSED_DIR / "metadata.json").read_text(encoding="utf-8"))
+        mes_cerrado = meta.get("mes_cerrado_ultimo_anio")
+        if mes_cerrado is not None:
+            mens = pd.read_csv(DATA_PROCESSED_DIR / "devengado_mensual.csv")
+            cur = mens[mens["anio"] == int(meta["anio_en_curso"])]
+            self.assertEqual(int(cur["mes"].max()), int(mes_cerrado))
 
         # Carga inicial de JSONs (resumen_nacional + catalogo_gobiernos) bien por debajo de 1,5 MB
         # y sin cortes monolíticos (> 1 MB)

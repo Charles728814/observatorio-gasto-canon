@@ -566,9 +566,9 @@
     return new Date(Number(anio), Number(mes), 0).getDate();
   }
 
-  // Periodo de comparación: el año en curso llega a la fecha de corte; para años
-  // anteriores se toma enero hasta el mes previo al de corte más la fracción de
-  // días del mes de corte (prorrateo lineal del devengado de ese mes).
+  // Periodo de comparación: el año en curso llega a la fecha de corte, que es el fin
+  // del último mes cerrado; para años anteriores se toma el acumulado al cierre del
+  // mismo mes. (Si la fecha de corte cayera a mitad de mes, se prorratea por días.)
   function getResPeriodo(anio) {
     const meta = state.resumenNacional.metadata || {};
     const curYear = Number(meta.anio_en_curso || anio);
@@ -2528,7 +2528,8 @@
 
     // 5D. Diferencia mensual (pp) entre el avance acumulado del año en curso y el promedio
     // simple de los cuatro años anteriores en el mismo mes. En el mes de corte parcial,
-    // los años anteriores se prorratean al mismo día (misma regla que el Resumen).
+    // los años anteriores se prorratean al mismo día (misma regla que el Resumen). Con el
+    // corte a fin de mes cerrado este caso no se presenta.
     const prevYears = years.filter((y) => y >= currentYear - 4 && y < currentYear);
     const prevLabel = `${currentYear - 4}–${currentYear - 1}`;
     document.getElementById("ten-chart-mensual-title").textContent =

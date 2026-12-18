@@ -52,6 +52,7 @@ def classify_transferencias_canon(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 USECOLS_TRANSF = [
+    "MES_PRC",
     "ANO_PRC",
     "TIPO_ENTIDAD",
     "PLIEGO",
@@ -67,8 +68,13 @@ USECOLS_TRANSF = [
 ]
 
 
-def extract_transferencias_year(zip_path: Path, year: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Extrae transferencias del Rubro 18 por concepto para gobiernos focales y totales departamentales."""
+def extract_transferencias_year(
+    zip_path: Path, year: int, mes_corte: int = 12
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Extrae transferencias del Rubro 18 por concepto para gobiernos focales y totales departamentales.
+
+    Solo cuenta los meses cerrados: filas con MES_PRC <= `mes_corte`.
+    """
     logger.info("Procesando transferencias %s (año %d)...", zip_path.name, year)
     focal_parts: list[pd.DataFrame] = []
     dep_parts: list[pd.DataFrame] = []
@@ -94,6 +100,11 @@ def extract_transferencias_year(zip_path: Path, year: int) -> tuple[pd.DataFrame
                 chunk = chunk[chunk["TIPO_ENTIDAD"].isin(["R", "M"])].copy()
                 if chunk.empty:
                     continue
+                if mes_corte < 12:
+                    mes_prc = pd.to_numeric(chunk["MES_PRC"], errors="coerce")
+                    chunk = chunk[mes_prc.notna() & (mes_prc <= mes_corte)].copy()
+                    if chunk.empty:
+                        continue
 
                 for col in ("MONTO_AUTORIZADO", "MONTO_ACREDITADO"):
                     chunk[col] = pd.to_numeric(chunk[col], errors="coerce").fillna(0.0)
