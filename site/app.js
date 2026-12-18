@@ -2941,19 +2941,12 @@
     if (umbralHoy) {
       const aplicado = cfg.fraccion < 1
         ? `<span class="umbral-valor">Se aplica hoy: ${escapeHtml(fmtPct(cfg.umbralPct, 1))}</span>` +
-          `<span class="umbral-nota">La meta, en proporción al año transcurrido (${escapeHtml(fmtNum(cfg.fraccion * 100, 1))} % al ${escapeHtml(cutoffDmy)})</span>`
+          `<span class="umbral-nota">En proporción al año transcurrido (${escapeHtml(fmtNum(cfg.fraccion * 100, 1))} % al ${escapeHtml(cutoffDmy)})</span>`
         : `<span class="umbral-valor">Se aplica: ${escapeHtml(fmtPct(cfg.umbralPct, cfg.umbralPct % 1 ? 1 : 0))}</span>` +
           `<span class="umbral-nota">Año cerrado: la meta completa</span>`;
       umbralHoy.innerHTML = aplicado;
     }
 
-    const cutoffTag = document.getElementById("proy-alert-cutoff-tag");
-    if (isCurrentYear) {
-      cutoffTag.textContent = cutoffPhrase;
-      cutoffTag.classList.remove("hidden");
-    } else {
-      cutoffTag.classList.add("hidden");
-    }
 
     const [projData, regRes] = await Promise.all([
       loadProyectos(depCode, anio),

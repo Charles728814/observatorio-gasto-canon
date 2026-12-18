@@ -533,16 +533,6 @@ body {
   color: var(--ge-ink);
 }
 
-.alert-cutoff-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--ge-red-soft);
-  color: var(--ge-red-dark);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
 .alert-config-controls {
   display: flex;
   flex-wrap: wrap;
