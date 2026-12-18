@@ -20,7 +20,7 @@ La metodología detallada, definiciones y lista exacta de conceptos incluidos y 
 - `data/processed/`: tablas agregadas UTF-8 (`.csv`), JSON compactos y particionados para carga diferida (`json/`, incluidos `json/cortes/` y `json/proyectos/` con archivos < 1 MB), límites distritales simplificados (`geo/`) y metadatos de corte (`metadata.json`).
 - `site/`: dashboard estático de 6 pestañas (*Resumen*, *¿En qué se gasta?*, *Territorio*, *Comparación*, *Tendencia 2012–2026*, *Proyectos* y *Metodología*) y activos vendorizados de marca y visualización en `site/assets/` (sin CDN en tiempo de ejecución; incluye Apache ECharts `5.6.0`).
 - `docs/METODOLOGIA.md`: documentación metodológica completa (incluye agregación de proyectos por CUI, clasificación de códigos genéricos `2000xxx–2001xxx` y alerta «PIM alto con devengado bajo»).
-- `.github/workflows/actualizar.yml`: actualización automática el día 1 de cada mes y despliegue en GitHub Pages.
+- `.github/workflows/actualizar.yml`: actualización automática diaria y despliegue en GitHub Pages.
 - `tests/`: pruebas automatizadas de extracción, casos borde, exclusión de renta de aduanas, agregación de proyectos, regla de genéricos, regla de alerta, validaciones e integridad.
 
 ## Cómo ver el sitio en local
@@ -90,13 +90,13 @@ python -m unittest discover -s tests -v
 ```
 
 ## Automatización en GitHub Actions
-El workflow `.github/workflows/actualizar.yml` se ejecuta automáticamente el día 1 de cada mes a las 06:00 hora de Lima (`0 11 1 * *`) y puede lanzarse manualmente desde la pestaña **Actions** (*Run workflow*). El observatorio trabaja solo con meses cerrados: el año en curso acumula la ejecución hasta el mes anterior a la fecha del archivo MEF (`scraper/periodo.py`; detalle en `docs/METODOLOGIA.md`, sección 4c). Si el día 1 el MEF todavía no actualizó su archivo, el sitio queda en el mes previo: basta lanzar el workflow a mano unas horas después.
+El workflow `.github/workflows/actualizar.yml` se ejecuta automáticamente todos los días a las 06:00 hora de Lima (`0 11 * * *`) y puede lanzarse manualmente desde la pestaña **Actions** (*Run workflow*). Esquema mixto de fechas (`scraper/periodo.py`; detalle en `docs/METODOLOGIA.md`, sección 4c): las cifras del año en curso van al día y las comparaciones entre años usan el último mes cerrado, que `metadata.json` declara en `mes_cerrado_ultimo_anio`.
 
 Validaciones obligatorias antes de sobrescribir `data/processed/`:
 1. Tablas no vacías y columnas esperadas presentes.
 2. Presencia de los 25 Gobiernos Regionales regulares (excl. MML y Mancomunidades) y de las municipalidades focales de Cusco e Ica (159 en 2026; mínimo 155).
 3. El PIM total focal del año en curso no cae más de 20 % respecto a la corrida anterior.
-4. El devengado acumulado focal del año en curso no disminuye respecto a la corrida anterior (solo entre cortes del mismo mes cerrado o posteriores).
+4. El devengado acumulado focal del año en curso no disminuye respecto a la corrida anterior.
 5. Comparadores calculados estrictamente con transferencias acreditadas de canon, regalías y FOCAM (sin renta de aduanas).
 6. Ningún archivo versionado supera los 50 MB.
 
@@ -107,7 +107,7 @@ Si alguna validación falla, el proceso termina con código de error `2`, **no s
 2. **Error temporal de red o caída del portal MEF (5xx / timeout):** esperar unas horas y relanzar manualmente con *Run workflow* (`year: auto`). El scraper ya reintenta con backoff exponencial.
 3. **Cambio de nombre de archivo o catálogo MEF:** revisar `scraper/mef_client.py` y confirmar el `resource_title` en `https://datosabiertos.mef.gob.pe/dataset/presupuesto-y-ejecucion-de-gasto-devengado-mensual`.
 4. **Fallo de validación (caída de PIM > 20 %, devengado menor o municipalidades faltantes):** verificar en Consulta Amigable si el MEF publicó un corte incompleto ese día. No forzar la sobrescritura hasta confirmar que la fuente se normalizó.
-5. **Plan B si el MEF bloquea las IP de GitHub Actions (HTTP 403 persistente):** programar una tarea local en el Programador de tareas de Windows el día 1 de cada mes a las 06:00 que ejecute en la raíz del repositorio:
+5. **Plan B si el MEF bloquea las IP de GitHub Actions (HTTP 403 persistente):** programar una tarea local diaria en el Programador de tareas de Windows a las 06:00 que ejecute en la raíz del repositorio:
    ```powershell
    .\.venv\Scripts\python.exe -m scraper.run --year auto --force --log-file run_local.log
    .\.venv\Scripts\python.exe -m unittest discover -s tests -v

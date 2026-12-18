@@ -2,9 +2,10 @@ name: Actualizar datos y desplegar Observatorio
 
 on:
   schedule:
-    # Día 1 de cada mes a las 11:00 UTC (06:00 hora de Lima): el observatorio
-    # trabaja solo con meses cerrados, así que se actualiza al cerrar cada mes.
-    - cron: "0 11 1 * *"
+    # Todos los días a las 11:00 UTC (06:00 hora de Lima). Las cifras del año en curso
+    # van al día; las comparaciones entre años usan el último mes cerrado y solo
+    # cambian cuando cierra un mes.
+    - cron: "0 11 * * *"
   workflow_dispatch:
     inputs:
       year:

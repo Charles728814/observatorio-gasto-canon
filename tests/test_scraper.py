@@ -21,7 +21,7 @@ from scraper.config import (
 )
 from scraper.extract_year import classify_muni_type, extract_year_from_zip
 from scraper.geo_idep import _simplify_geojson
-from scraper.periodo import fin_de_mes, mes_cerrado_del_anio, ultimo_mes_cerrado
+from scraper.periodo import fecha_al_dia, fin_de_mes, mes_cerrado_del_anio, ultimo_mes_cerrado
 from scraper.mef_client import MefDatosAbiertosClient
 from scraper.run import _attach_population_and_deflator, _build_comparadores, _build_promedios_comparadores
 from scraper.transferencias import (
@@ -389,6 +389,9 @@ class TestScraperExtractionAndValidation(unittest.TestCase):
         self.assertEqual(mes_cerrado_del_anio("2026-12-01", 2025), 12)
         self.assertEqual(fin_de_mes(2026, 11), "2026-11-30")
         self.assertEqual(fin_de_mes(2028, 2), "2028-02-29")
+        # Fecha al día: la de la fuente, o el 31-12 si el año ya terminó
+        self.assertEqual(fecha_al_dia("2026-12-17", 2026), "2026-12-17")
+        self.assertEqual(fecha_al_dia("2027-01-05", 2026), "2026-12-31")
 
     def test_extract_year_corta_meses_no_cerrados(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -731,13 +734,16 @@ class TestProcessedDataIntegrity(unittest.TestCase):
             val = float(df[(df["anio"] == 2026) & (df["gob_id"] == gid)]["canon_regalias_focam_acreditado"].iloc[0])
             self.assertGreater(val, 0.0, f"{gid} debería tener transferencias canon/regalías/FOCAM > 0 en 2026")
 
-        # Solo meses cerrados: la curva mensual del año en curso termina en el mes cerrado declarado
+        # Esquema mixto: la curva mensual del año en curso llega al mes de la fecha al día,
+        # y el último mes cerrado declarado es anterior o igual
         meta = json.loads((DATA_PROCESSED_DIR / "metadata.json").read_text(encoding="utf-8"))
         mes_cerrado = meta.get("mes_cerrado_ultimo_anio")
         if mes_cerrado is not None:
             mens = pd.read_csv(DATA_PROCESSED_DIR / "devengado_mensual.csv")
             cur = mens[mens["anio"] == int(meta["anio_en_curso"])]
-            self.assertEqual(int(cur["mes"].max()), int(mes_cerrado))
+            mes_al_dia = int(str(meta["fecha_corte_ultimo_anio"])[5:7])
+            self.assertEqual(int(cur["mes"].max()), 12)
+            self.assertLessEqual(int(mes_cerrado), mes_al_dia)
 
         # Carga inicial de JSONs (resumen_nacional + catalogo_gobiernos) bien por debajo de 1,5 MB
         # y sin cortes monolíticos (> 1 MB)

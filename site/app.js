@@ -575,12 +575,32 @@
     return new Date(Number(anio), Number(mes), 0).getDate();
   }
 
-  // Periodo de comparación: el año en curso llega a la fecha de corte, que es el fin
-  // del último mes cerrado; para años anteriores se toma el acumulado al cierre del
-  // mismo mes. (Si la fecha de corte cayera a mitad de mes, se prorratea por días.)
+  // Esquema mixto: lo del año en curso va al día (fecha de corte); las comparaciones entre
+  // años usan el último mes cerrado, que declara metadata (si falta, se deduce de la fecha).
+  function getMesCerrado() {
+    const meta = state.resumenNacional.metadata || {};
+    if (isNum(meta.mes_cerrado_ultimo_anio)) return Number(meta.mes_cerrado_ultimo_anio);
+    const curYear = Number(meta.anio_en_curso);
+    const [, mm, dd] = String(meta.fecha_corte_ultimo_anio || `${curYear}-12-31`)
+      .split("-")
+      .map(Number);
+    return dd >= daysInMonth(curYear, mm) ? mm : Math.max(1, mm - 1);
+  }
+
+  function getPeriodoCerrado(anio) {
+    const meta = state.resumenNacional.metadata || {};
+    const curYear = Number(meta.anio_en_curso || anio);
+    const mes = getMesCerrado();
+    const diasMes = daysInMonth(anio, mes);
+    const fecha = `${String(diasMes).padStart(2, "0")}-${String(mes).padStart(2, "0")}-${anio}`;
+    return { mes, dia: diasMes, diasMes, isCurrent: Number(anio) === curYear, fecha, curYear };
+  }
+
+  // Año en curso: al día. Años anteriores: al cierre del último mes cerrado (dato real).
   function getResPeriodo(anio) {
     const meta = state.resumenNacional.metadata || {};
     const curYear = Number(meta.anio_en_curso || anio);
+    if (Number(anio) !== curYear) return getPeriodoCerrado(anio);
     const corte = String(meta.fecha_corte_ultimo_anio || `${curYear}-12-31`);
     const [, mm, dd] = corte.split("-").map(Number);
     const isCurrent = Number(anio) === curYear;
@@ -872,7 +892,7 @@
       .filter((y) => y <= curYear)
       .sort((a, b) => a - b);
     const filas = anios.map((y) => {
-      const periodo = getResPeriodo(y);
+      const periodo = getPeriodoCerrado(y);
       const todos = Object.keys(data.series || {})
         .map((g) => avanceAlPeriodo(data, g, y, periodo))
         .filter((r) => r !== null)
@@ -890,7 +910,7 @@
         n: todos.length,
       };
     });
-    const corte = getResPeriodo(curYear);
+    const corte = getPeriodoCerrado(curYear);
     const ddmm = `${String(corte.dia).padStart(2, "0")}-${String(corte.mes).padStart(2, "0")}`;
     document.getElementById("res-unit-brecha").textContent =
       `Unidad: puntos porcentuales (pp): avance del GR menos el promedio simple de los 25 GR, al ${ddmm} de cada año.`;
@@ -2463,7 +2483,6 @@
     const daysInCutoffMonth = new Date(currentYear, cutoffMonth, 0).getDate();
     const isPartialCutoffMonth = Boolean(cutoffMatch && cutoffDay < daysInCutoffMonth);
     const cutoffShort = cutoffMatch ? `${cutoffMatch[3]}-${cutoffMatch[2]}` : "";
-    const cutoffMonthShort = `${MESES_CORTOS[cutoffMonth - 1] || "Dic"}.`;
 
     let gobId = ambito;
     let gobLabel = "";
@@ -2531,11 +2550,10 @@
     const monedaLabel =
       moneda === "constante" ? "soles constantes de 2025" : "soles corrientes";
 
-    // Año en curso incompleto (solo meses cerrados): se rotula «ene–nov» en el eje y su
-    // punto va hueco, para no leerlo como un año completo junto a los anteriores.
+    // Año en curso incompleto (va al día): se rotula «al dd-mm» en el eje y su punto va
+    // hueco, para no leerlo como un año completo junto a los anteriores.
     const yearPartial = cutoffMonth < 12 || isPartialCutoffMonth;
-    const periodoCorto =
-      cutoffMonth === 1 ? "ene" : `ene–${(MESES_CORTOS[cutoffMonth - 1] || "").toLowerCase()}`;
+    const periodoCorto = `al ${cutoffShort}`;
     const isPartialYear = (y) => yearPartial && Number(y) === currentYear;
     const yearAxisLabel = (v) => (isPartialYear(v) ? `${v}\n${periodoCorto}` : String(v));
     const yearTipLabel = (v) => (isPartialYear(v) ? `${v} (${periodoCorto})` : String(v));
@@ -2693,20 +2711,15 @@
     );
 
     // 5D. Diferencia mensual (pp) entre el avance acumulado del año en curso y el promedio
-    // simple de los cuatro años anteriores en el mismo mes. En el mes de corte parcial,
-    // los años anteriores se prorratean al mismo día (misma regla que el Resumen). Con el
-    // corte a fin de mes cerrado este caso no se presenta.
+    // simple de los cuatro años anteriores en el mismo mes, solo para meses cerrados.
     const prevYears = years.filter((y) => y >= currentYear - 4 && y < currentYear);
     const prevLabel = `${currentYear - 4}–${currentYear - 1}`;
     document.getElementById("ten-chart-mensual-title").textContent =
       `Diferencia del avance acumulado de ${currentYear} frente al promedio ${prevLabel}, por mes — ${gobLabel}`;
     const mensualUnitEl = document.getElementById("ten-chart-mensual-unit");
     if (mensualUnitEl) {
-      const partialNote = isPartialCutoffMonth
-        ? ` ${cutoffMonthShort}: al ${cutoffShort} en todos los años (prorrateado en los años anteriores).`
-        : "";
       mensualUnitEl.textContent =
-        `Unidad: puntos porcentuales (pp) del avance acumulado (% del PIM anual); promedio simple de ${prevLabel}.${partialNote}`;
+        `Unidad: puntos porcentuales (pp) del avance acumulado (% del PIM anual); promedio simple de ${prevLabel}; solo meses cerrados.`;
     }
 
     const acumPct = (y) => {
@@ -2716,20 +2729,13 @@
       const pim = Number(r.pim);
       return arr.map((v) => (isNum(v) ? (Number(v) / pim) * 100 : null));
     };
-    const valorPrevio = (pct, y, idx) => {
-      const v = pct[idx];
-      if (!isNum(v)) return null;
-      if (isPartialCutoffMonth && idx === cutoffMonth - 1) {
-        const base = idx > 0 ? pct[idx - 1] : 0;
-        if (!isNum(base)) return null;
-        return base + ((v - base) * cutoffDay) / new Date(y, cutoffMonth, 0).getDate();
-      }
-      return v;
-    };
+    // Comparación entre años: solo meses cerrados (el mes en curso queda fuera)
+    const mesCerrado = getMesCerrado();
+    const valorPrevio = (pct, y, idx) => (isNum(pct[idx]) ? pct[idx] : null);
     const curPct = acumPct(currentYear);
     const prevPcts = prevYears.map((y) => ({ y, pct: acumPct(y) })).filter((o) => o.pct);
     const difRows = MESES_CORTOS.map((mes, idx) => {
-      const cur = curPct && idx < cutoffMonth ? curPct[idx] : null;
+      const cur = curPct && idx < mesCerrado ? curPct[idx] : null;
       const previos = prevPcts
         .map((o) => ({ y: o.y, v: valorPrevio(o.pct, o.y, idx) }))
         .filter((o) => isNum(o.v));
@@ -2760,10 +2766,8 @@
             if (!row || !isNum(row.dif)) {
               return `<strong>${escapeHtml(row ? row.mes : "")}</strong><br/>Sin datos`;
             }
-            const parcial =
-              isPartialCutoffMonth && row.idx === cutoffMonth - 1 ? ` (al ${cutoffShort})` : "";
             return [
-              `<strong>${escapeHtml(row.mes)}${parcial} — ${escapeHtml(gobLabel)}</strong>`,
+              `<strong>${escapeHtml(row.mes)} — ${escapeHtml(gobLabel)}</strong>`,
               `${currentYear}: ${fmtPct(row.cur, 1)}`,
               `Promedio ${prevLabel}: ${fmtPct(row.prom, 1)}`,
               `<strong>Diferencia: ${fmtPp(row.dif)} pp</strong>`,

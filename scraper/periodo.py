@@ -1,10 +1,15 @@
-"""Periodo de análisis: el observatorio trabaja solo con meses cerrados.
+"""Periodos de referencia del observatorio (esquema mixto).
 
-Si la fuente MEF tiene fecha de corte 2026-12-01, el último mes completo es
-noviembre de 2026: el devengado del año en curso se suma de enero a noviembre
-y diciembre queda fuera hasta la actualización del 1 de enero. En enero, el
-último mes cerrado es diciembre del año anterior, así que el año nuevo no se
-publica hasta el 1 de febrero.
+- Al día: lo del año en curso que no se compara con otros años (pastel, ranking de
+  los 25 GR, pestañas por genérica, territorio, proyectos) usa la última fecha de
+  la fuente MEF, porque en una misma fecha todos los datos son reales.
+- Último mes cerrado: las comparaciones entre años (brecha por año, diferencia
+  mensual, años anteriores del Resumen) usan el mes completo anterior a la fecha
+  de la fuente, porque el MEF publica el devengado por mes y la misma fecha de un
+  año pasado no se puede observar.
+
+En enero el último mes cerrado es diciembre del año anterior: el año nuevo no se
+publica hasta el 1 de febrero (antes tendría solo unos días de ejecución).
 """
 
 from __future__ import annotations
@@ -36,6 +41,13 @@ def mes_cerrado_del_anio(fecha_fuente: str | None, anio: int) -> int:
     if y < anio:
         return 0
     return m
+
+
+def fecha_al_dia(fecha_fuente: str | None, anio: int) -> str:
+    """Fecha «al día» del año `anio`: la de la fuente, o el 31-12 si el año ya terminó."""
+    d = _parse_fecha(fecha_fuente)
+    fin = date(anio, 12, 31)
+    return min(d, fin).isoformat()
 
 
 def fin_de_mes(anio: int, mes: int) -> str:

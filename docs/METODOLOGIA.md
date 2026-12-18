@@ -76,19 +76,20 @@ La Provincia Constitucional del **Callao** queda en el puesto 21 (S/ 184,0 M en 
 
 ## 4b. Pestaña 1 — Resumen: avance del GR al mismo periodo
 - **Datos:** `data/json/avance_gr_mensual.json`, generado por `scraper/build_json.py` desde `devengado_mensual.csv` (nivel `R`): devengado acumulado por mes y PIM anual de los 25 Gobiernos Regionales (sin MML ni mancomunidades).
-- **Año en curso:** devengado acumulado de enero al último mes cerrado ÷ PIM vigente (ver sección 4c).
-- **Años anteriores, mismo periodo:** devengado acumulado al cierre del mismo mes ÷ PIM final de ese año. Ejemplo con datos al 30-11-2026: para 2025 se usa enero–noviembre de 2025.
-- **Ranking:** los 25 GR ordenados de mayor a menor avance en el mismo año y periodo; se resaltan el GR seleccionado, el de mayor y el de menor avance (entre los 25).
+- **Año en curso (al día):** devengado acumulado a la fecha de corte MEF ÷ PIM vigente (ver sección 4c).
+- **Años anteriores:** devengado acumulado al cierre del último mes cerrado ÷ PIM final de ese año. Ejemplo con datos al 17-12-2026 (último mes cerrado: noviembre): para 2025 se usa enero–noviembre de 2025.
+- **Ranking:** los 25 GR ordenados de mayor a menor avance en el mismo año y fecha (al día en el año en curso); se resaltan el GR seleccionado, el de mayor y el de menor avance (entre los 25).
 - **Promedio nacional:** promedio simple del avance de los 25 GR en el mismo año y periodo (cada GR pesa igual), dibujado como línea punteada.
-- **Brecha por año:** avance del GR menos el promedio simple de los 25 GR, en puntos porcentuales, al cierre del mismo mes en cada año desde 2012; el puesto entre los 25 va en el tooltip. Eje fijo de −10 a +10 p. p. (se amplía solo si un año lo supera), para leer Cusco e Ica en la misma escala. Al hacer clic en una barra, el pastel y el ranking pasan a ese año.
+- **Brecha por año:** avance del GR menos el promedio simple de los 25 GR, en puntos porcentuales, al cierre del último mes cerrado en cada año desde 2012 (también el año en curso); el puesto entre los 25 va en el tooltip. Eje fijo de −10 a +10 p. p. (se amplía solo si un año lo supera), para leer Cusco e Ica en la misma escala. Al hacer clic en una barra, el pastel y el ranking pasan a ese año.
 - **Mapa:** límites departamentales del IDEP (`FeatureServer/3`), generados con `scripts/build_geo_peru.py`. Por ahora solo se pueden seleccionar Cusco e Ica.
 
-## 4c. Periodo de análisis: solo meses cerrados
-- **Regla:** el observatorio trabaja con meses completos. El último mes cerrado es el mes anterior a la fecha de la fuente MEF (`scraper/periodo.py`): con el archivo del 01-12-2026, el periodo va de enero a noviembre de 2026 y la fecha de corte publicada es 30-11-2026.
-- **Cómo se aplica:** en el año en curso, `scraper/extract_year.py` recalcula el devengado como la suma de las columnas `MONTO_DEVENGADO_ENERO` … hasta el mes cerrado, y esa cifra alimenta todos los cortes (resumen, función, genérica, fuente/rubro, mensual y proyectos). Las transferencias de canon, regalías y FOCAM se filtran por `MES_PRC` hasta el mismo mes (`scraper/transferencias.py`).
-- **Límite:** PIA, PIM y certificado son los vigentes a la fecha de descarga, porque la fuente no los publica por mes. Con la actualización el día 1, la diferencia con el PIM al cierre del mes es mínima.
-- **Cambio de año:** el 1 de enero el último mes cerrado es diciembre del año anterior, así que se muestra ese año completo; el año nuevo aparece el 1 de febrero, con enero.
-- **Validación entre corridas:** la regla «el devengado acumulado no disminuye» solo compara cortes del mismo mes cerrado o posteriores (`mes_cerrado` en `metadata.json` → `cortes_por_anio`).
+## 4c. Dos referencias de fecha (esquema mixto)
+- **Al día:** lo del año en curso que no se compara con otros años usa la última fecha de la fuente MEF (`fecha_corte_ultimo_anio`): pastel y ranking de los 25 GR del Resumen, y las pestañas ¿En qué se gasta?, Territorio, Comparación y Proyectos. En una misma fecha todos los datos son reales, así que comparar regiones entre sí es justo.
+- **Último mes cerrado:** las comparaciones entre años (brecha por año del Resumen, años anteriores del Resumen y diferencia mensual de Tendencia) usan el mes completo anterior a la fecha de la fuente (`mes_cerrado_ultimo_anio`, `scraper/periodo.py`). El MEF publica el devengado por mes, así que la misma fecha de un año pasado (p. ej. el 17-12-2025) no se puede observar sin estimarla.
+- **Estabilidad:** entre corridas diarias, casi todo el cambio cae en el mes en curso; los meses cerrados solo reciben correcciones mínimas (entre el 15 y el 17-12-2026: ±0,3 M en los 25 GR, frente a +751 M y +502 M en diciembre). Por eso las comparaciones entre años quedan fijas durante el mes.
+- **Rótulos:** cada gráfico indica su fecha («al 17-12-2026» o «al 30-11 de cada año»). En los gráficos anuales de Tendencia, el año en curso se rotula «al dd-mm» y su punto va hueco.
+- **Cambio de año:** el 1 de enero el último mes cerrado es diciembre del año anterior, así que se muestra ese año completo; el año nuevo aparece el 1 de febrero.
+- **Disponible pero sin uso:** `extract_year_from_zip(..., mes_corte=m)` y `extract_transferencias_year(..., mes_corte=m)` pueden recortar todos los cortes a un mes cerrado (devengado = suma de `MONTO_DEVENGADO_ENERO` … hasta `m`; transferencias por `MES_PRC`). La corrida normal no los usa.
 
 ## 4d. Pestaña 2 — Tendencia: diferencia mensual frente a los cuatro años anteriores
 - Para cada mes cerrado del año en curso: avance acumulado (% del PIM anual) menos el promedio simple del avance acumulado de los cuatro años anteriores en el mismo mes, en puntos porcentuales.
@@ -140,5 +141,5 @@ Para evitar exagerar diferencias pequeñas en el mapa distrital:
 - **Población 2026:** Corresponde a la proyección oficial provisional del INEI al 30 de junio de 2026, sujeta a ajuste cuando se publiquen resultados definitivos del Censo 2025.
 - **Distritos creados después de 2012:** Distritos como Megantoni (primer registro SIAF en 2016), Inkawasi, Villa Virgen, Villa Kintiarina y los cuatro distritos de La Convención creados en 2021 (Kumpirushiato, Cielo Punco, Manitea y Unión Asháninka) no registran ejecución en años previos a su existencia; se presentan como `Sin dato` o `No existía` (nunca `0 %`).
 - **Casos borde en proyectos:** Un proyecto con `PIM = 0` se reporta con avance `Sin dato` (nunca `0 %` y nunca dispara alerta). Un devengado superior al PIM (avance `> 100 %`, p. ej. CUI `2528108` en Vista Alegre 2022 con `105,6 %`) o un devengado negativo por reversión contable (p. ej. CUI `2713982` en Marcona 2026 con `−81,5 %`) se muestran tal cual provienen del MEF, sin recortarlos.
-- **Corte del año en curso:** Los montos de 2026 acumulan la ejecución hasta el último mes cerrado (visible en el encabezado del sitio); el mes en curso no se incluye (sección 4c).
+- **Corte del año en curso:** Los montos de 2026 corresponden al devengado acumulado a la fecha de corte publicada por el MEF (visible en el encabezado del sitio); las comparaciones entre años usan el último mes cerrado (sección 4c).
 - **Alcance estrictamente técnico:** El observatorio publica únicamente datos oficiales, sin notas interpretativas ni capa política.
