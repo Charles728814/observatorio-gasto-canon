@@ -2385,6 +2385,26 @@
     const monedaLabel =
       moneda === "constante" ? "soles constantes de 2025" : "soles corrientes";
 
+    // Año en curso incompleto (solo meses cerrados): se rotula «ene–nov» en el eje y su
+    // punto va hueco, para no leerlo como un año completo junto a los anteriores.
+    const yearPartial = cutoffMonth < 12 || isPartialCutoffMonth;
+    const periodoCorto =
+      cutoffMonth === 1 ? "ene" : `ene–${(MESES_CORTOS[cutoffMonth - 1] || "").toLowerCase()}`;
+    const isPartialYear = (y) => yearPartial && Number(y) === currentYear;
+    const yearAxisLabel = (v) => (isPartialYear(v) ? `${v}\n${periodoCorto}` : String(v));
+    const yearTipLabel = (v) => (isPartialYear(v) ? `${v} (${periodoCorto})` : String(v));
+    const hollowLast = (arr, color) =>
+      arr.map((v, i) =>
+        isNum(v) && isPartialYear(years[i])
+          ? {
+              value: v,
+              symbol: "circle",
+              symbolSize: 9,
+              itemStyle: { color: "#FFFFFF", borderColor: color, borderWidth: 2.5 },
+            }
+          : v
+      );
+
     // 5A. PIM y devengado anuales (2012-2026)
     document.getElementById("ten-chart-montos-title").textContent =
       `PIM y devengado anuales (2012–2026) — ${gobLabel} (${monedaLabel})`;
@@ -2404,7 +2424,7 @@
       {
         animationDuration: 350,
         legend: { top: 0, textStyle: { fontSize: 11.5, color: COLORS.ink } },
-        grid: { left: 64, right: 20, top: 34, bottom: 28 },
+        grid: { left: 64, right: 20, top: 34, bottom: yearPartial ? 42 : 28 },
         tooltip: {
           trigger: "axis",
           formatter: (params) => {
@@ -2414,7 +2434,7 @@
             const pim = getAmount(r, "pim", moneda);
             const dev = getAmount(r, "devengado", moneda);
             return [
-              `<strong>${escapeHtml(gobLabel)} (${y})</strong>`,
+              `<strong>${escapeHtml(gobLabel)} (${yearTipLabel(y)})</strong>`,
               `PIM (${monedaLabel}): <strong>${fmtSolesExact(pim)}</strong> (${fmtSolesM(pim, 1)})`,
               `Devengado: <strong>${fmtSolesExact(dev)}</strong> (${fmtSolesM(dev, 1)})`,
               `Avance: ${fmtPct(r.avance_pct, 2)}`,
@@ -2424,7 +2444,7 @@
         xAxis: {
           type: "category",
           data: years.map(String),
-          axisLabel: { color: COLORS.ink, fontSize: 11 },
+          axisLabel: { color: COLORS.ink, fontSize: 11, formatter: yearAxisLabel },
           axisLine: { lineStyle: { color: "#D5DAE0" } },
         },
         yAxis: {
@@ -2443,7 +2463,7 @@
             symbolSize: 6,
             lineStyle: { color: COLORS.ink, width: 2.2 },
             itemStyle: { color: COLORS.ink },
-            data: pimSeries,
+            data: hollowLast(pimSeries, COLORS.ink),
           },
           {
             name: "Devengado",
@@ -2453,7 +2473,7 @@
             symbolSize: 6,
             lineStyle: { color: COLORS.red, width: 2.6 },
             itemStyle: { color: COLORS.red },
-            data: devSeries,
+            data: hollowLast(devSeries, COLORS.red),
           },
         ],
       },
@@ -2476,12 +2496,12 @@
       {
         animationDuration: 350,
         legend: { top: 0, textStyle: { fontSize: 11.5, color: COLORS.ink } },
-        grid: { left: 52, right: 20, top: 34, bottom: 28 },
+        grid: { left: 52, right: 20, top: 34, bottom: yearPartial ? 42 : 28 },
         tooltip: {
           trigger: "axis",
           formatter: (params) => {
             const y = params[0].axisValue;
-            const lines = [`<strong>${y}</strong>`];
+            const lines = [`<strong>${escapeHtml(yearTipLabel(y))}</strong>`];
             for (const p of params) {
               lines.push(`${p.marker}${escapeHtml(p.seriesName)}: <strong>${fmtPct(p.value, 1)}</strong>`);
             }
@@ -2491,7 +2511,7 @@
         xAxis: {
           type: "category",
           data: years.map(String),
-          axisLabel: { color: COLORS.ink, fontSize: 11 },
+          axisLabel: { color: COLORS.ink, fontSize: 11, formatter: yearAxisLabel },
           axisLine: { lineStyle: { color: "#D5DAE0" } },
         },
         yAxis: {
@@ -2510,7 +2530,7 @@
             symbolSize: 6,
             lineStyle: { color: COLORS.red, width: 2.6 },
             itemStyle: { color: COLORS.red },
-            data: avGob,
+            data: hollowLast(avGob, COLORS.red),
           },
           {
             name: nivelRef === "R" ? "Promedio nacional GR" : "Promedio nacional municipal",
