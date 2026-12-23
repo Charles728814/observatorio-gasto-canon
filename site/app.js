@@ -3502,11 +3502,31 @@
     },
   };
 
+  // Barras para cantidades (proyectos, PIM). Línea con puntos para porcentajes.
+  const PROY_TEN_LINEA = new Set(["avance", "pct_r18", "pct_pim"]);
+
+  function proyTenValues(raw, years, cfg) {
+    const byYear = new Map(
+      (raw || []).map((t) => [
+        Number(t[0]),
+        { n: Number(t[1]) || 0, pim: Number(t[2]) || 0, dev: Number(t[3]) || 0, r18: t[4], pimGob: t[5] },
+      ])
+    );
+    const values = years.map((y) => {
+      const r = byYear.get(y);
+      if (!r) return null;
+      const v = cfg.get(r);
+      return isNum(v) ? Number(v) : null;
+    });
+    return { byYear, values };
+  }
+
   async function renderProyTendencia(depCode, gobId, anioSel, label) {
     const data = await loadProyTendencia();
     const raw = gobId ? (data.por_gobierno || {})[gobId] : (data.por_region || {})[depCode];
     const varKey = document.getElementById("proy-ten-var").value || "pim";
     const cfg = PROY_TEN_VARS[varKey] || PROY_TEN_VARS.pim;
+    const esLinea = PROY_TEN_LINEA.has(varKey);
 
     const meta = state.resumenNacional.metadata || {};
     const curYear = Number(meta.anio_en_curso || 2026);
@@ -3514,27 +3534,28 @@
     const parcial = Boolean(fc) && !fc.endsWith("-12-31");
     const cutoffDmy = fmtCutoffDmy(fc);
     const dm = cutoffDmy.slice(0, 5);
+    const regName = depLabel(depCode);
 
-    const byYear = new Map(
-      (raw || []).map((t) => [
-        Number(t[0]),
-        { n: Number(t[1]) || 0, pim: Number(t[2]) || 0, dev: Number(t[3]) || 0, r18: t[4], pimGob: t[5] },
-      ])
-    );
     const years = [];
     for (let y = 2012; y <= curYear; y += 1) years.push(y);
-    const values = years.map((y) => {
-      const r = byYear.get(y);
-      if (!r) return null;
-      const v = cfg.get(r);
-      return isNum(v) ? Number(v) : null;
-    });
+    const { byYear, values } = proyTenValues(raw, years, cfg);
+    // Referencia: total de la región (solo porcentajes y con un gobierno elegido)
+    const conRef = esLinea && Boolean(gobId);
+    const ref = conRef ? proyTenValues((data.por_region || {})[depCode], years, cfg) : null;
 
     document.getElementById("proy-ten-title").textContent =
       `${cfg.titulo}, 2012–${curYear} — ${label}`;
+    const parcialTxt = parcial
+      ? esLinea
+        ? ` ${curYear}: al ${cutoffDmy} (resultado parcial, punto hueco y tramo punteado).`
+        : ` ${curYear}: al ${cutoffDmy} (resultado parcial, barra rayada).`
+      : "";
     document.getElementById("proy-ten-unit").textContent =
-      `${cfg.unidad} Solo la parte de cada proyecto financiada con el Rubro 18. Barra roja: año elegido (${anioSel}).` +
-      (parcial ? ` ${curYear}: al ${cutoffDmy} (resultado parcial, barra rayada).` : "");
+      `${cfg.unidad} Solo la parte de cada proyecto financiada con el Rubro 18. ` +
+      (esLinea
+        ? `Línea oscura: ${label}.${conRef ? ` Línea gris: total de la región ${regName} (GR + municipalidades), como referencia.` : ""} Punto rojo: año elegido (${anioSel}). Eje vertical ajustado al rango de los datos.`
+        : `Barra roja: año elegido (${anioSel}).`) +
+      parcialTxt;
 
     const chart = getChart("chart-proy-ten");
     if (!chart) return;
@@ -3560,13 +3581,143 @@
       return;
     }
 
+    const lastIdx = years.length - 1;
+    // Serie continua hasta el último año cerrado y tramo punteado hacia el año parcial
+    const splitLine = (vals) => ({
+      solid: vals.map((v, i) => (parcial && i === lastIdx ? null : v)),
+      dashed: vals.map((v, i) => (parcial && i >= lastIdx - 1 ? v : null)),
+    });
+    const pointStyle = (y, base) => {
+      if (parcial && y === curYear) {
+        return { color: "#FFFFFF", borderColor: y === anioSel ? COLORS.red : base, borderWidth: 2 };
+      }
+      return { color: y === anioSel ? COLORS.red : base, borderColor: "#FFFFFF", borderWidth: 1 };
+    };
+
+    let series;
+    if (esLinea) {
+      const main = splitLine(values);
+      series = [];
+      if (conRef) {
+        const r = splitLine(ref.values);
+        series.push(
+          {
+            name: `Región ${regName}`,
+            type: "line",
+            data: r.solid,
+            connectNulls: false,
+            symbol: "circle",
+            symbolSize: 5,
+            lineStyle: { color: COLORS.grayBar, width: 2 },
+            itemStyle: { color: COLORS.grayBar },
+            z: 1,
+          },
+          {
+            name: `Región ${regName}`,
+            type: "line",
+            data: r.dashed,
+            symbol: "none",
+            lineStyle: { color: COLORS.grayBar, width: 2, type: "dashed" },
+            itemStyle: { color: COLORS.grayBar },
+            z: 1,
+            tooltip: { show: false },
+          }
+        );
+      }
+      series.push(
+        {
+          name: label,
+          type: "line",
+          data: main.solid.map((v, i) => ({ value: v, itemStyle: pointStyle(years[i], COLORS.ink) })),
+          connectNulls: false,
+          symbol: "circle",
+          symbolSize: (v, p) => (years[p.dataIndex] === anioSel ? 10 : 7),
+          lineStyle: { color: COLORS.ink, width: 2.5 },
+          itemStyle: { color: COLORS.ink },
+          z: 3,
+          label: {
+            show: !isMobile,
+            position: "top",
+            fontSize: 10,
+            color: COLORS.muted,
+            formatter: (p) => (isNum(p.value) ? fmtNum(p.value, 0) : ""),
+          },
+        },
+        {
+          name: label,
+          type: "line",
+          data: main.dashed.map((v, i) => ({ value: v, itemStyle: pointStyle(years[i], COLORS.ink) })),
+          symbol: (v, p) => (p.dataIndex === lastIdx ? "circle" : "none"),
+          symbolSize: (v, p) => (years[p.dataIndex] === anioSel ? 10 : 8),
+          lineStyle: { color: COLORS.ink, width: 2.5, type: "dashed" },
+          itemStyle: { color: COLORS.ink },
+          z: 3,
+          label: {
+            show: !isMobile,
+            position: "top",
+            fontSize: 10,
+            color: COLORS.muted,
+            formatter: (p) => (p.dataIndex === lastIdx && isNum(p.value) ? fmtNum(p.value, 0) : ""),
+          },
+        }
+      );
+    } else {
+      series = [
+        {
+          name: label,
+          type: "bar",
+          barMaxWidth: 34,
+          data: years.map((y, i) => ({
+            value: values[i],
+            itemStyle: {
+              color: y === anioSel ? COLORS.red : COLORS.grayBar,
+              borderRadius: [3, 3, 0, 0],
+              decal:
+                parcial && y === curYear
+                  ? {
+                      symbol: "rect",
+                      symbolSize: 1,
+                      dashArrayX: [1, 0],
+                      dashArrayY: [3, 3],
+                      rotation: -Math.PI / 4,
+                      color: "rgba(255,255,255,0.6)",
+                    }
+                  : null,
+            },
+          })),
+          label: {
+            show: !isMobile,
+            position: "top",
+            fontSize: 10,
+            color: COLORS.muted,
+            formatter: (p) => (isNum(p.value) ? fmtNum(p.value, cfg.dec) : ""),
+          },
+        },
+      ];
+    }
+
+    // Eje de porcentajes ajustado al rango (de 10 en 10), sin bajar de 0
+    const pctAxis = esLinea
+      ? {
+          min: (e) => Math.max(0, Math.floor((e.min - 5) / 10) * 10),
+          max: (e) => Math.ceil((e.max + 5) / 10) * 10,
+        }
+      : {};
+
     chart.setOption(
       {
         animationDuration: 300,
-        grid: { left: 8, right: 12, top: 26, bottom: parcial ? 40 : 24, containLabel: true },
+        legend: conRef
+          ? {
+              top: 0,
+              data: [label, `Región ${regName}`],
+              textStyle: { fontSize: 11.5, color: COLORS.ink },
+            }
+          : { show: false },
+        grid: { left: 8, right: 16, top: conRef ? 34 : 26, bottom: parcial ? 40 : 24, containLabel: true },
         tooltip: {
           trigger: "axis",
-          axisPointer: { type: "shadow" },
+          axisPointer: { type: esLinea ? "line" : "shadow" },
           formatter: (params) => {
             const i = params[0].dataIndex;
             const y = years[i];
@@ -3577,16 +3728,23 @@
             const lines = [
               head,
               `${escapeHtml(cfg.titulo)}: <strong>${v === null ? "Sin dato" : escapeHtml(cfg.fmt(v))}</strong>`,
+            ];
+            if (conRef) {
+              const rv = ref.values[i];
+              lines.push(`Región ${escapeHtml(regName)}: ${rv === null ? "Sin dato" : escapeHtml(cfg.fmt(rv))}`);
+            }
+            lines.push(
               `Proyectos con canon: ${fmtNum(r.n, 0)}`,
               `PIM Rubro 18 en proyectos: ${fmtSolesM(r.pim, 2)}`,
-              `Devengado: ${fmtSolesM(r.dev, 2)}`,
-            ];
+              `Devengado: ${fmtSolesM(r.dev, 2)}`
+            );
             return lines.join("<br/>");
           },
         },
         xAxis: {
           type: "category",
           data: years.map(String),
+          boundaryGap: !esLinea ? true : ["4%", "4%"],
           axisTick: { show: false },
           axisLine: { lineStyle: { color: "#D5DAE0" } },
           axisLabel: {
@@ -3603,40 +3761,11 @@
         },
         yAxis: {
           type: "value",
+          ...pctAxis,
           axisLabel: { formatter: (v) => cfg.eje(v), color: COLORS.muted, fontSize: isMobile ? 10 : 11 },
           splitLine: { lineStyle: { color: "#EEF0F3" } },
         },
-        series: [
-          {
-            type: "bar",
-            barMaxWidth: 34,
-            data: years.map((y, i) => ({
-              value: values[i],
-              itemStyle: {
-                color: y === anioSel ? COLORS.red : COLORS.grayBar,
-                borderRadius: [3, 3, 0, 0],
-                decal:
-                  parcial && y === curYear
-                    ? {
-                        symbol: "rect",
-                        symbolSize: 1,
-                        dashArrayX: [1, 0],
-                        dashArrayY: [3, 3],
-                        rotation: -Math.PI / 4,
-                        color: "rgba(255,255,255,0.6)",
-                      }
-                    : null,
-              },
-            })),
-            label: {
-              show: !isMobile,
-              position: "top",
-              fontSize: 10,
-              color: COLORS.muted,
-              formatter: (p) => (isNum(p.value) ? fmtNum(p.value, cfg.dec) : ""),
-            },
-          },
-        ],
+        series,
       },
       true
     );
