@@ -467,7 +467,21 @@
     if (!state.charts[domId]) {
       const el = document.getElementById(domId);
       if (!el) return null;
-      state.charts[domId] = echarts.init(el, null, { renderer: "canvas" });
+      const chart = echarts.init(el, null, { renderer: "canvas" });
+      // Todos los tooltips quedan dentro del gráfico (confine) y con ancho máximo, para que
+      // no se salgan de la pantalla en gráficos pegados a un borde (p. ej. mapa de Territorio).
+      const setOptionOrig = chart.setOption.bind(chart);
+      chart.setOption = (opt, ...rest) => {
+        if (opt && opt.tooltip && !Array.isArray(opt.tooltip)) {
+          opt.tooltip = {
+            confine: true,
+            extraCssText: "max-width: 340px; white-space: normal; overflow-wrap: break-word;",
+            ...opt.tooltip,
+          };
+        }
+        return setOptionOrig(opt, ...rest);
+      };
+      state.charts[domId] = chart;
     }
     return state.charts[domId];
   }
