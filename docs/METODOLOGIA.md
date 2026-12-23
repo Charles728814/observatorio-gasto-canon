@@ -115,7 +115,7 @@ Para evitar exagerar diferencias pequeñas en el mapa distrital:
 - **Gasto per cápita y Canon, regalías y FOCAM (transferencias):** quintiles (5 cuantiles sobre los distritos con dato válido en la región y año seleccionados).
 - **Sin dato:** todos los distritos sin dato válido se muestran en gris claro con rayado diagonal y leyenda explícita.
 
-## 7. Pestaña 6 — Proyectos con canon (Rubro 18), códigos genéricos y alertas
+## 7. Pestaña 6 — Proyectos con canon (Rubro 18) y códigos genéricos
 ### Proyectos con canon (desde el 23-12-2026, decisión del usuario)
 - La pestaña muestra solo proyectos financiados con el **Rubro 18** (fuente 5, Recursos Determinados), igual que Consulta Amigable: Recursos Determinados → Rubro 18 → Producto/Proyecto. De cada proyecto se toma solo la parte del Rubro 18.
 - `scraper/extract_year.py` agrega al corte de proyectos `pim_r18` y `devengado_r18` (montos del Rubro 18) junto al PIM y el devengado de todas las fuentes. La serie 2012–2025 se rehízo con `scripts/backfill_proyectos_r18.py`, que solo reemplaza `proyectos_focales.csv` y registra un control de regresión por año (PIM y devengado de todas las fuentes, antes y después).
@@ -126,6 +126,9 @@ Para evitar exagerar diferencias pequeñas en el mapa distrital:
   - **% del PIM total** = PIM del Rubro 18 en proyectos ÷ PIM del gobierno (todas las fuentes).
 - Ejemplo 2026 (al 17-12): GR Cusco S/ 590,0 M de S/ 683,1 M del Rubro 18 (86,4 %), 14,5 % de su PIM. GR Ica S/ 51,2 M de S/ 209,3 M (24,5 %), porque el resto de su Rubro 18 va a bienes y servicios (S/ 83,6 M) y a otros gastos (S/ 73,2 M).
 - Limitación: en el gasto, el MEF no separa el canon del resto del Rubro 18 (renta de aduanas, participaciones). Por eso se rotula «canon y afines».
+- **Vista por gobierno** (23-12-2026, decisión del usuario): el selector de gobierno tiene primero «Todos los gobiernos de la región», que muestra la tabla con el GR, todas las municipalidades y los totales, más la tendencia de la región. Al elegir un gobierno, la tabla muestra solo ese gobierno y debajo salen sus 10 proyectos con mayor PIM del Rubro 18, su cartera y la tendencia 2012–2026.
+- **Tendencia 2012–2026:** `proyectos_canon_tendencia.json` (generado por `build_proyectos_tendencia`) trae por gobierno y por región `[anio, n, pim_r18, devengado_r18, rubro18_pim, pim]`. El selector ofrece número de proyectos, PIM del Rubro 18 en proyectos, avance, % del Rubro 18 en proyectos y % del PIM total. El año en curso va rayado (parcial, a la fecha de corte) y el año elegido, en rojo. El agregado regional usa solo filas `R` y `M` del resumen (no la fila `M_DEP`, que ya suma las municipalidades).
+- **Alertas retiradas del sitio** (23-12-2026, decisión del usuario): ya no hay casilleros de umbral, recuadros ni vista regional de alertas. `is_project_alert` queda en `build_json.py` con sus pruebas, sin uso en el sitio.
 
 ### Agregación por CUI y carga diferida
 - A partir de `data/processed/proyectos_focales.csv` (registros SIAF con `TIPO_ACT_PROY = PROYECTO` de GR Cusco, GR Ica y sus municipalidades, 2012–2026), `scraper/build_json.py` genera una fila única por **gobierno × año × CUI** (`aggregate_proyectos`), sumando `pim` y `devengado` entre todas las funciones asociadas al mismo CUI.
@@ -138,7 +141,7 @@ Para evitar exagerar diferencias pequeñas en el mapa distrital:
 - **Verificación con los datos reales (2012–2026):** los 27 CUI únicos presentes en `2000000–2001999` son todos genuinamente genéricos (0 falsos positivos) y representan **5.603** de 100.488 filas agregadas (**5,58 %**); en 2026 corresponden a **216** de 6.865 filas (**3,15 %**, 14 CUI únicos).
 - **Alcance y limitación documentada:** fuera del rango `2000xxx–2001xxx` existen códigos heredados anteriores al SNIP (`2002xxx–2017xxx`, p. ej. `2016766` *Iniciativa a la competitividad* o `2017435` *Implementación del servicio de serenazgo*; 156 filas en 2026) y el código reciente `2658446` (*Proyectos para el desarrollo local*, 22 filas en 2026). No se amplía el corte numérico a `2019999` porque en `2017xxx–2018xxx` ya aparecen proyectos individuales con localidad específica (como `2017492` *Reordenamiento y rehabilitación del Valle del Vilcanota*). Ninguno de esos códigos dispara la alerta por defecto en 2025 ni en 2026.
 
-### Alerta «PIM alto con devengado bajo»
+### Alerta «PIM alto con devengado bajo» (retirada del sitio el 23-12-2026, se conserva como referencia)
 - **Umbrales por defecto (editables en pantalla):**
   - `PIM ≥ S/ 5 millones` (`5.000.000` soles);
   - `avance < 50 %` al cierre del año (`devengado / PIM × 100 < 50 × fracción del año`, estricto);

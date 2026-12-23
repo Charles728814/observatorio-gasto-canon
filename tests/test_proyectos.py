@@ -15,6 +15,7 @@ import pandas as pd
 from scraper.build_json import (
     _write_proyectos_partitioned,
     aggregate_proyectos,
+    build_proyectos_tendencia,
     is_generic_cui,
     is_project_alert,
 )
@@ -201,6 +202,33 @@ class TestProyectosAggregationAndRules(unittest.TestCase):
         # Sin devengado previo: nuevo, aunque haya tenido PIM antes
         self.assertTrue(pd.isna(agg.loc[("2600002", 2026), "anio_inicio"]))
         self.assertTrue(pd.isna(agg.loc[("2600003", 2026), "anio_inicio"]))
+
+    def test_tendencia_counts_r18_projects_and_skips_department_total(self) -> None:
+        base = {"dep_code": "08", "proyecto_nombre": "X", "funcion_cod": "15", "funcion_nombre": "TRANSPORTE"}
+        raw = pd.DataFrame(
+            [
+                {**base, "anio": 2025, "gob_id": "GR_446", "cui": "2600001", "pim": 10e6, "devengado": 5e6,
+                 "pim_r18": 4e6, "devengado_r18": 2e6},
+                {**base, "anio": 2025, "gob_id": "GR_446", "cui": "2600002", "pim": 3e6, "devengado": 1e6,
+                 "pim_r18": 0.0, "devengado_r18": 0.0},
+                {**base, "anio": 2025, "gob_id": "M_300001", "cui": "2600003", "pim": 2e6, "devengado": 1e6,
+                 "pim_r18": 2e6, "devengado_r18": 1e6},
+            ]
+        )
+        resumen = pd.DataFrame(
+            [
+                {"gob_id": "GR_446", "anio": 2025, "dep_code": "08", "nivel": "R", "rubro18_pim": 8e6, "pim": 40e6},
+                {"gob_id": "M_300001", "anio": 2025, "dep_code": "08", "nivel": "M", "rubro18_pim": 2.5e6, "pim": 5e6},
+                {"gob_id": "M_300002", "anio": 2025, "dep_code": "08", "nivel": "M", "rubro18_pim": 1e6, "pim": 2e6},
+                {"gob_id": "MDEP_08", "anio": 2025, "dep_code": "08", "nivel": "M_DEP", "rubro18_pim": 3.5e6, "pim": 7e6},
+            ]
+        )
+        t = build_proyectos_tendencia(aggregate_proyectos(raw), resumen)
+        self.assertEqual(t["por_gobierno"]["GR_446"], [[2025, 1, 4e6, 2e6, 8e6, 40e6]])
+        # Gobierno sin proyectos con Rubro 18: n = 0 y PIM 0, con su Rubro 18 total
+        self.assertEqual(t["por_gobierno"]["M_300002"], [[2025, 0, 0.0, 0.0, 1e6, 2e6]])
+        self.assertNotIn("MDEP_08", t["por_gobierno"])
+        self.assertEqual(t["por_region"]["08"], [[2025, 2, 6e6, 3e6, 11.5e6, 47e6]])
 
     def test_partitioned_writer_splits_when_over_limit(self) -> None:
         # Generar datos sintéticos de 6 gobiernos para forzar particionado con max_bytes pequeño

@@ -369,11 +369,9 @@
     territorySort: { key: "pim", dir: "desc" },
     territoryRows: [],
     proySort: { key: "pim", dir: "desc" },
-    proyRegSort: { key: "pim", dir: "desc" },
     proyGobSort: { key: "pim", dir: "desc" },
     proyGobRows: [],
     proyGovRows: [],
-    proyRegAlertRows: [],
     lastProyTop10Args: null,
     lastProyTop10Tier: null,
     lastGasExport: null,
@@ -2800,50 +2798,8 @@
   // --------------------------------------------------------------------------
   // PESTAÑA 6: PROYECTOS (carga diferida por región y año)
   // --------------------------------------------------------------------------
-  // Parte del año transcurrida a la fecha de corte (1 en años cerrados)
-  function getProyFraccionAnio(anio) {
-    const meta = state.resumenNacional.metadata || {};
-    const cur = Number(meta.anio_en_curso || 2026);
-    const fc = meta.fecha_corte_ultimo_anio;
-    if (Number(anio) !== cur || !fc) return 1;
-    const t = Date.parse(`${fc}T00:00:00Z`);
-    if (!Number.isFinite(t)) return 1;
-    const ini = Date.UTC(cur, 0, 1);
-    const fin = Date.UTC(cur + 1, 0, 1);
-    const f = (t - ini + 86400000) / (fin - ini);
-    return Math.min(1, Math.max(0, f));
-  }
-
-  function getProyAlertConfig(anio) {
-    const pimInput = document.getElementById("proy-alerta-pim");
-    const avInput = document.getElementById("proy-alerta-avance");
-    const genCheck = document.getElementById("proy-incluir-genericos");
-
-    const rawPim = parseFloat(pimInput ? pimInput.value : "5");
-    const rawAv = parseFloat(avInput ? avInput.value : "50");
-    const minPimMillones = Number.isFinite(rawPim) && rawPim >= 0 ? rawPim : 5;
-    const maxAvancePct = Number.isFinite(rawAv) ? rawAv : 50;
-    const incluirGenericos = Boolean(genCheck && genCheck.checked);
-    const fraccion = getProyFraccionAnio(anio);
-    return {
-      minPimMillones,
-      minPimSoles: minPimMillones * 1e6,
-      maxAvancePct,
-      fraccion,
-      umbralPct: maxAvancePct * fraccion,
-      incluirGenericos,
-    };
-  }
-
-  function evaluateProyAlert(pim, devengado, generico, cfg) {
-    if (generico && !cfg.incluirGenericos) return false;
-    if (!isNum(pim) || !isNum(devengado)) return false;
-    const pimN = Number(pim);
-    const devN = Number(devengado);
-    if (pimN <= 0 || pimN < cfg.minPimSoles) return false;
-    const avance = (devN / pimN) * 100;
-    return avance < cfg.umbralPct;
-  }
+  // Valor del selector de gobierno para ver todos los gobiernos de la región
+  const PROY_TODOS = "__todos__";
 
   function populateProyGobiernos(depCode, searchText, preferredGobId) {
     const sel = document.getElementById("proy-gobierno");
@@ -2868,6 +2824,12 @@
       : allRegion;
 
     sel.innerHTML = "";
+    if (!q) {
+      const optAll = document.createElement("option");
+      optAll.value = PROY_TODOS;
+      optAll.textContent = "Todos los gobiernos de la región";
+      sel.appendChild(optAll);
+    }
     if (!filtered.length) {
       const opt = document.createElement("option");
       opt.value = "";
@@ -2891,12 +2853,14 @@
       }
       sel.appendChild(opt);
     }
-    if (!matchedPrev && sel.options.length > 0) {
+    if (prevValue === PROY_TODOS && !q) {
+      sel.value = PROY_TODOS;
+    } else if (!matchedPrev && sel.options.length > 0) {
       sel.options[0].selected = true;
     }
   }
 
-  function hydrateProyTuple(t, gobId, cfg) {
+  function hydrateProyTuple(t, gobId) {
     // [cui, nombre, funcion_cod, n_funciones, pim_r18, devengado_r18, generico, anio_inicio, pim_total]
     // pim y devengado son la parte del proyecto financiada con Rubro 18 (canon y afines)
     const cui = String(t[0] || "");
@@ -2909,7 +2873,6 @@
     const inicio = isNum(t[7]) ? Number(t[7]) : null;
     const pimTotal = isNum(t[8]) ? Number(t[8]) : null;
     const avance = pim > 0 ? (devengado / pim) * 100 : null;
-    const alerta = evaluateProyAlert(pim, devengado, generico, cfg);
     const metaGob = state.catalogoById.get(gobId);
     const gobLabel = metaGob ? gobDisplayName(metaGob) : gobId;
     return {
@@ -2925,7 +2888,6 @@
       devengado,
       avance,
       generico,
-      alerta,
       inicio,
       pim_total: pimTotal,
       pct_canon: isNum(pimTotal) && pimTotal > 0 ? (pim / pimTotal) * 100 : null,
@@ -2973,26 +2935,15 @@
 
   async function renderProyectos() {
     const depCode = document.getElementById("proy-region").value;
-    const gobId = document.getElementById("proy-gobierno").value;
+    const sel = document.getElementById("proy-gobierno").value;
+    const todos = sel === PROY_TODOS;
+    const gobId = todos ? "" : sel;
     const anio = Number(document.getElementById("proy-anio").value);
-    const cfg = getProyAlertConfig(anio);
 
     const meta = state.resumenNacional.metadata || {};
-    const currentYear = Number(meta.anio_en_curso || 2026);
-    const isCurrentYear = anio === currentYear;
+    const isCurrentYear = anio === Number(meta.anio_en_curso || 2026);
     const cutoffDmy = fmtCutoffDmy(meta.fecha_corte_ultimo_anio);
     const cutoffPhrase = isCurrentYear ? `a la fecha de corte ${cutoffDmy}` : "";
-
-    const umbralHoy = document.getElementById("proy-alerta-umbral-hoy");
-    if (umbralHoy) {
-      const aplicado = cfg.fraccion < 1
-        ? `<span class="umbral-valor">Se aplica hoy: ${escapeHtml(fmtPct(cfg.umbralPct, 1))}</span>` +
-          `<span class="umbral-nota">En proporción al año transcurrido (${escapeHtml(fmtNum(cfg.fraccion * 100, 1))} % al ${escapeHtml(cutoffDmy)})</span>`
-        : `<span class="umbral-valor">Se aplica: ${escapeHtml(fmtPct(cfg.umbralPct, cfg.umbralPct % 1 ? 1 : 0))}</span>` +
-          `<span class="umbral-nota">Año cerrado: la meta completa</span>`;
-      umbralHoy.innerHTML = aplicado;
-    }
-
 
     const [projData, regRes] = await Promise.all([
       loadProyectos(depCode, anio),
@@ -3001,190 +2952,55 @@
 
     const porGob = projData.por_gobierno || {};
     const metaGob = gobId ? state.catalogoById.get(gobId) : null;
-    const gobDisplay = metaGob ? gobDisplayName(metaGob) : (gobId || "Sin selección");
+    const gobDisplay = metaGob ? gobDisplayName(metaGob) : (gobId || depLabel(depCode));
     const resRow = gobId
       ? regRes.resumen.find((r) => r.gob_id === gobId && Number(r.anio) === anio)
       : null;
-
     const noExistia = Boolean(
-      metaGob &&
-        !resRow &&
-        isNum(metaGob.primer_anio) &&
-        anio < Number(metaGob.primer_anio)
+      metaGob && !resRow && isNum(metaGob.primer_anio) && anio < Number(metaGob.primer_anio)
     );
 
-    // Indicadores por gobierno de la región (tabla «Proyectos con canon por gobierno»)
+    // 1. Tabla resumen: todos los gobiernos de la región o solo el elegido
     state.proyGobRows = computeProyGobRows(depCode, anio, porGob, regRes);
-    renderProyGobTable(depCode, anio, gobId, isCurrentYear, cutoffDmy);
-    const gobInd = state.proyGobRows.find((r) => r.gob_id === gobId) || null;
+    renderProyGobTable(depCode, anio, sel, isCurrentYear, cutoffDmy);
 
-    const rawList = gobId ? (porGob[gobId] || []) : [];
-    const govRows = rawList.map((t) => hydrateProyTuple(t, gobId, cfg));
+    const govRows = (gobId ? porGob[gobId] || [] : []).map((t) => hydrateProyTuple(t, gobId));
     state.proyGovRows = govRows;
 
-    // Aviso contextual y casos borde
     const notice = document.getElementById("proy-notice");
-    if (!gobId) {
-      notice.textContent = "Seleccione un gobierno (o ajuste la búsqueda) para ver sus proyectos.";
-      notice.classList.remove("hidden");
-    } else if (noExistia) {
-      notice.textContent = `${gobDisplay}: no existía en ${anio} (primer registro presupuestal en SIAF: ${metaGob.primer_anio}).`;
-      notice.classList.remove("hidden");
-    } else if (!govRows.length) {
-      notice.textContent = `${gobDisplay}: no registra proyectos financiados con el Rubro 18 (canon y afines) en ${anio}.`;
-      notice.classList.remove("hidden");
-    } else if (isCurrentYear) {
-      notice.textContent =
-        `Ejecución de proyectos ${anio} acumulada ${cutoffPhrase}. ` +
-        "Los códigos genéricos (2000xxx–2001xxx, como 2001621 Estudios de pre-inversión) se marcan aparte y quedan fuera de la alerta por defecto.";
-      notice.classList.remove("hidden");
+    let msg = "";
+    if (!sel) msg = "Ningún gobierno coincide con la búsqueda.";
+    else if (noExistia) msg = `${gobDisplay}: no existía en ${anio} (primer registro presupuestal en SIAF: ${metaGob.primer_anio}).`;
+    else if (gobId && !govRows.length) msg = `${gobDisplay}: no registra proyectos financiados con el Rubro 18 (canon y afines) en ${anio}.`;
+    else if (isCurrentYear) msg = `Montos de ${anio} acumulados ${cutoffPhrase}.`;
+    notice.textContent = msg;
+    notice.classList.toggle("hidden", !msg);
+
+    // 2 y 3. Top 10 y cartera: solo con un gobierno elegido
+    const conGobierno = Boolean(gobId);
+    document.getElementById("proy-top10-card").classList.toggle("hidden", !conGobierno);
+    document.getElementById("proy-cartera-card").classList.toggle("hidden", !conGobierno);
+    if (conGobierno) {
+      const top10Chart = state.charts["chart-proy-top10"];
+      if (top10Chart) top10Chart.resize();
+      renderProyTop10Chart(govRows, gobDisplay, anio, noExistia, isCurrentYear, cutoffPhrase);
+      document.getElementById("proy-table-title").textContent =
+        `Cartera de proyectos con canon — ${gobDisplay} (${anio})`;
+      renderProyTable(gobId, gobDisplay, anio, noExistia, isCurrentYear, cutoffDmy);
     } else {
-      notice.classList.add("hidden");
+      state.lastProyTop10Args = null;
     }
 
-    // Banda resumen del gobierno seleccionado
-    const nTotal = govRows.length;
-    const nGen = govRows.filter((r) => r.generico).length;
-    const nEsp = nTotal - nGen;
-    const nMulti = govRows.filter((r) => r.n_funciones > 1).length;
-    const sumPim = govRows.reduce((acc, r) => acc + r.pim, 0);
-    const sumDev = govRows.reduce((acc, r) => acc + r.devengado, 0);
-    const avTotal = sumPim > 0 ? (sumDev / sumPim) * 100 : null;
-    const govAlerts = govRows.filter((r) => r.alerta);
-    const alertPim = govAlerts.reduce((acc, r) => acc + r.pim, 0);
-    const alertPimPct = sumPim > 0 ? (alertPim / sumPim) * 100 : null;
-
-    const emptyLabel = noExistia ? "No existía" : "Sin dato";
-    const stripItems = [
-      {
-        label: "Proyectos con canon (CUI)",
-        value: nTotal > 0 ? fmtNum(nTotal, 0) : emptyLabel,
-        sub: nTotal > 0 ? `${fmtNum(nEsp, 0)} específicos · ${fmtNum(nGen, 0)} genéricos` : "",
-      },
-      {
-        label: "PIM Rubro 18 en proyectos",
-        value: nTotal > 0 ? fmtSolesM(sumPim, 2) : emptyLabel,
-        sub: nTotal > 0 ? "Soles corrientes" : "",
-      },
-      {
-        label: "Devengado Rubro 18",
-        value: nTotal > 0 ? fmtSolesM(sumDev, 2) : emptyLabel,
-        sub: nTotal > 0 ? `Avance: ${fmtPct(avTotal, 1)}` : "",
-      },
-      {
-        label: isCurrentYear ? "En alerta (al corte)" : "En alerta (gobierno)",
-        value: nTotal > 0 ? fmtNum(govAlerts.length, 0) : emptyLabel,
-        sub:
-          nTotal > 0
-            ? isCurrentYear
-              ? cutoffPhrase
-              : `PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y av. < ${fmtNum(cfg.umbralPct, 0)} %`
-            : "",
-        hi: govAlerts.length > 0,
-      },
-      {
-        label: "PIM en alerta",
-        value: nTotal > 0 ? fmtSolesM(alertPim, 2) : emptyLabel,
-        sub: nTotal > 0 && isNum(alertPimPct) ? `${fmtPct(alertPimPct, 1)} del PIM en proyectos` : "",
-        hi: govAlerts.length > 0,
-      },
-      {
-        label: "% del Rubro 18 en proyectos",
-        value: gobInd && isNum(gobInd.pct_r18) ? fmtPct(gobInd.pct_r18, 1) : emptyLabel,
-        sub: gobInd && isNum(gobInd.pct_pim) ? `${fmtPct(gobInd.pct_pim, 1)} del PIM total` : "",
-      },
-    ];
-    document.getElementById("proy-summary").innerHTML = stripItems
-      .map(
-        (it) => `
-      <div class="strip-item${it.hi ? " highlight" : ""}">
-        <span class="strip-label">${escapeHtml(it.label)}</span>
-        <span class="strip-value">${escapeHtml(it.value)}</span>
-        <span class="strip-sub">${escapeHtml(it.sub)}</span>
-      </div>`
-      )
-      .join("");
-
-    // 1. Gráfico Top 10 proyectos por PIM
-    renderProyTop10Chart(govRows, gobDisplay, anio, noExistia, isCurrentYear, cutoffPhrase);
-
-    // 2. Tabla ordenable del gobierno
-    document.getElementById("proy-table-title").textContent =
-      `Cartera de proyectos con canon — ${gobDisplay} (${anio})`;
-    renderProyTable(gobId, gobDisplay, anio, noExistia, isCurrentYear, cutoffDmy);
-
-    // 3. Vista regional de alertas (todos los gobiernos de la región)
-    const regName = depLabel(depCode);
-    const allRegAlerts = [];
-    let regTotalPim = 0;
-    const gobsWithAlert = new Set();
-    let regActiveGobs = 0;
-
-    for (const [gid, tuples] of Object.entries(porGob)) {
-      if (tuples && tuples.length) regActiveGobs += 1;
-      for (const t of tuples || []) {
-        const pim = isNum(t[4]) ? Number(t[4]) : 0;
-        regTotalPim += pim;
-        const dev = isNum(t[5]) ? Number(t[5]) : 0;
-        const gen = Boolean(t[6]);
-        if (evaluateProyAlert(pim, dev, gen, cfg)) {
-          allRegAlerts.push(hydrateProyTuple(t, gid, cfg));
-          gobsWithAlert.add(gid);
-        }
-      }
+    // 4. Tendencia 2012–2026 del gobierno elegido (o de toda la región)
+    document.getElementById("proy-ten-card").classList.toggle("hidden", !sel);
+    if (sel) {
+      await renderProyTendencia(
+        depCode,
+        gobId || null,
+        anio,
+        gobId ? gobDisplay : `Región ${depLabel(depCode)} (GR + municipalidades)`
+      );
     }
-    allRegAlerts.sort((a, b) => b.pim - a.pim || b.devengado - a.devengado || a.cui.localeCompare(b.cui));
-    state.proyRegAlertRows = allRegAlerts;
-
-    const regAlertPim = allRegAlerts.reduce((acc, r) => acc + r.pim, 0);
-    const regAlertDev = allRegAlerts.reduce((acc, r) => acc + r.devengado, 0);
-    const regAlertAv = regAlertPim > 0 ? (regAlertDev / regAlertPim) * 100 : null;
-    const regAlertPimShare = regTotalPim > 0 ? (regAlertPim / regTotalPim) * 100 : null;
-
-    document.getElementById("proy-reg-title").textContent =
-      `Vista regional de alertas — ${regName} (${anio})${isCurrentYear ? ` (${cutoffPhrase})` : ""}`;
-    document.getElementById("proy-reg-unit").textContent =
-      `Criterio activo: PIM ≥ S/ ${fmtNum(cfg.minPimMillones, 1)} M y avance < ${fmtNum(cfg.umbralPct, 1)} %` +
-      (cfg.fraccion < 1 ? ` (${fmtNum(cfg.maxAvancePct, 0)} % a fin de año, proporcional ${cutoffPhrase})` : "") +
-      `, ${cfg.incluirGenericos ? "incluyendo códigos genéricos 2000xxx–2001xxx" : "excluyendo códigos genéricos 2000xxx–2001xxx"}. ` +
-      `Ámbito: GR ${regName} y todas sus municipalidades.`;
-
-    const regKpis = [
-      {
-        label: isCurrentYear ? "Proyectos en alerta (al corte)" : "Proyectos en alerta",
-        value: fmtNum(allRegAlerts.length, 0),
-        sub: `${fmtNum(allRegAlerts.filter((r) => !r.nuevo).length, 0)} con gasto previo · ${fmtNum(allRegAlerts.filter((r) => r.nuevo).length, 0)} sin gasto previo`,
-        hi: allRegAlerts.length > 0,
-      },
-      {
-        label: "Gobiernos con alertas",
-        value: fmtNum(gobsWithAlert.size, 0),
-        sub: `De ${fmtNum(regActiveGobs, 0)} gobiernos con proyectos`,
-      },
-      {
-        label: "PIM en alerta (región)",
-        value: fmtSolesM(regAlertPim, 1),
-        sub: isNum(regAlertPimShare) ? `${fmtPct(regAlertPimShare, 1)} del PIM regional en proyectos` : "Sin dato",
-        hi: allRegAlerts.length > 0,
-      },
-      {
-        label: "Devengado en alerta (región)",
-        value: fmtSolesM(regAlertDev, 1),
-        sub: isNum(regAlertAv) ? `Avance conjunto: ${fmtPct(regAlertAv, 1)}` : "Sin dato",
-      },
-    ];
-    document.getElementById("proy-reg-kpis").innerHTML = regKpis
-      .map(
-        (it) => `
-      <div class="strip-item${it.hi ? " highlight" : ""}">
-        <span class="strip-label">${escapeHtml(it.label)}</span>
-        <span class="strip-value">${escapeHtml(it.value)}</span>
-        <span class="strip-sub">${escapeHtml(it.sub)}</span>
-      </div>`
-      )
-      .join("");
-
-    renderProyRegionalTable(depCode, regName, anio, isCurrentYear, cutoffDmy);
   }
 
   function renderProyTop10Chart(govRows, gobDisplay, anio, noExistia, isCurrentYear, cutoffPhrase) {
@@ -3193,7 +3009,7 @@
     titleEl.textContent = `10 proyectos con mayor PIM del Rubro 18 — ${gobDisplay} (${anio})`;
     unitEl.textContent =
       `Unidad: S/ millones (soles corrientes)${isCurrentYear ? `, ${cutoffPhrase}` : ""}, solo la parte financiada con el Rubro 18. ` +
-      "Barra gris: PIM. Barra oscura: devengado, resaltada en rojo si el proyecto está en alerta. " +
+      "Barra gris: PIM. Barra oscura: devengado. " +
       "Los códigos genéricos (2000xxx–2001xxx) se rotulan con [Genérico].";
 
     const chart = getChart("chart-proy-top10");
@@ -3274,12 +3090,6 @@
                 ? "Ejecución previa: sin gasto en años anteriores"
                 : `Ejecución previa: con gasto ${r.inicio <= 2012 ? "desde 2012 o antes" : `desde ${r.inicio}`}`,
             ];
-            if (r.alerta) {
-              const suffix = isCurrentYear ? ` (${cutoffPhrase})` : "";
-              lines.push(
-                `<span style="color:${COLORS.redDark};font-weight:700;">Alerta: PIM alto con devengado bajo${escapeHtml(suffix)}</span>`
-              );
-            }
             return lines.filter(Boolean).join("<br/>");
           },
         },
@@ -3324,7 +3134,7 @@
             data: top10.map((r) => ({
               value: Number((r.devengado / 1e6).toFixed(3)),
               itemStyle: {
-                color: r.alerta ? COLORS.red : COLORS.ink,
+                color: COLORS.ink,
                 borderRadius: r.devengado < 0 ? [3, 0, 0, 3] : [0, 3, 3, 0],
               },
             })),
@@ -3361,9 +3171,8 @@
     const q = stripAccents((document.getElementById("proy-search").value || "").trim());
     const filtro = document.getElementById("proy-filtro").value;
     let rows = state.proyGovRows.filter((r) => {
-      if (filtro === "alerta" && !r.alerta) return false;
-      if (filtro === "alerta_previo" && !(r.alerta && !r.nuevo)) return false;
-      if (filtro === "alerta_nuevo" && !(r.alerta && r.nuevo)) return false;
+      if (filtro === "previo" && r.nuevo) return false;
+      if (filtro === "nuevo" && !r.nuevo) return false;
       if (filtro === "especificos" && r.generico) return false;
       if (filtro === "genericos" && !r.generico) return false;
       if (q) {
@@ -3400,9 +3209,8 @@
             ? `${gobDisplay} no existía en ${anio}.`
             : `${gobDisplay} no registra proyectos en ${anio} (sin dato).`
           : "Ningún proyecto coincide con el filtro actual.";
-      tbody.innerHTML = `<tr><td colspan="9" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
     } else {
-      const alertaTitle = isCurrentYear ? `Alerta a la fecha de corte ${cutoffDmy}` : "PIM alto con devengado bajo";
       tbody.innerHTML = rows
         .map((r) => {
           const funcExtra =
@@ -3415,11 +3223,8 @@
           const genCell = r.generico
             ? `<span class="pill-generico" title="Código genérico SIAF (2000xxx–2001xxx)">Genérico</span>`
             : `<span class="sin-dato">—</span>`;
-          const alertCell = r.alerta
-            ? `<span class="pill-alerta" title="${escapeHtml(alertaTitle)}">Alerta</span>`
-            : `<span class="sin-dato">—</span>`;
           return `
-        <tr class="${r.alerta ? "row-alerta" : ""}">
+        <tr>
           <td class="col-cui">${escapeHtml(r.cui)}</td>
           <td class="col-nombre">${escapeHtml(r.nombre)}</td>
           <td>${escapeHtml(r.funcion)}${funcExtra}</td>
@@ -3428,7 +3233,6 @@
           <td class="num">${avCell}</td>
           <td>${proyInicioCell(r)}</td>
           <td>${genCell}</td>
-          <td>${alertCell}</td>
         </tr>`;
         })
         .join("");
@@ -3453,7 +3257,6 @@
           "avance_pct",
           "ejecucion_previa_desde",
           "generico",
-          "alerta",
         ],
         exportRows.map((r) => [
           anio,
@@ -3470,7 +3273,6 @@
           isNum(r.avance) ? r.avance.toFixed(2) : "",
           r.nuevo ? "sin_gasto_previo" : r.inicio,
           r.generico ? "si" : "no",
-          r.alerta ? "si" : "no",
         ])
       );
     };
@@ -3529,27 +3331,41 @@
     };
   }
 
-  function renderProyGobTable(depCode, anio, gobId, isCurrentYear, cutoffDmy) {
+  function renderProyGobTable(depCode, anio, sel, isCurrentYear, cutoffDmy) {
     const regName = depLabel(depCode);
-    document.getElementById("proy-gob-title").textContent =
-      `Proyectos con canon (Rubro 18) por gobierno — ${regName} (${anio})`;
+    const todos = sel === PROY_TODOS;
+    const all = state.proyGobRows;
+    const selRow = todos ? null : all.find((r) => r.gob_id === sel) || null;
+    const selMeta = !todos && sel ? state.catalogoById.get(sel) : null;
+    const selName = selRow ? selRow.gobierno : selMeta ? gobDisplayName(selMeta) : sel;
+
+    document.getElementById("proy-gob-title").textContent = todos
+      ? `Proyectos con canon (Rubro 18) por gobierno — ${regName} (${anio})`
+      : `Proyectos con canon (Rubro 18) — ${selName} (${anio})`;
     document.getElementById("proy-gob-unit").textContent =
       "Unidad: S/ millones (soles corrientes) y %. Solo la parte de cada proyecto financiada con el Rubro 18 " +
       "(canon y sobrecanon, regalías, renta de aduanas y participaciones)." +
       (isCurrentYear ? ` PIM y devengado a la fecha de corte ${cutoffDmy}.` : "");
+    document.getElementById("proy-gob-filtro-wrap").classList.toggle("hidden", !todos);
+    document.getElementById("proy-gob-count").classList.toggle("hidden", !todos);
+    document.getElementById("proy-gob-click-note").classList.toggle("hidden", !todos);
 
-    const q = stripAccents((document.getElementById("proy-gob-filtro").value || "").trim());
-    const all = state.proyGobRows;
-    const rows = sortProjectRows(
-      q ? all.filter((r) => stripAccents(`${r.gobierno} ${r.provincia}`).includes(q)) : all,
-      state.proyGobSort
-    );
-    document.getElementById("proy-gob-count").textContent =
-      `Mostrando ${fmtNum(rows.length, 0)} de ${fmtNum(all.length, 0)} gobiernos`;
+    let rows;
+    if (todos) {
+      const q = stripAccents((document.getElementById("proy-gob-filtro").value || "").trim());
+      rows = sortProjectRows(
+        q ? all.filter((r) => stripAccents(`${r.gobierno} ${r.provincia}`).includes(q)) : all,
+        state.proyGobSort
+      );
+      document.getElementById("proy-gob-count").textContent =
+        `Mostrando ${fmtNum(rows.length, 0)} de ${fmtNum(all.length, 0)} gobiernos`;
+    } else {
+      rows = selRow ? [selRow] : [];
+    }
 
     for (const th of document.querySelectorAll("#proy-gob-table thead th")) {
       th.classList.remove("sort-asc", "sort-desc");
-      if (th.dataset.sort === state.proyGobSort.key) {
+      if (todos && th.dataset.sort === state.proyGobSort.key) {
         th.classList.add(state.proyGobSort.dir === "asc" ? "sort-asc" : "sort-desc");
       }
     }
@@ -3567,32 +3383,39 @@
           <td class="num">${cell(r.pct_pim, (v) => fmtPct(v, 1))}</td>
         </tr>`;
     const tbody = document.getElementById("proy-gob-tbody");
-    tbody.innerHTML = rows.length
-      ? rows
-          .map((r) =>
-            tr(r, `clickable${r.gob_id === gobId ? " row-focal" : ""}`, `data-gob="${escapeHtml(r.gob_id)}"`)
-          )
-          .join("")
-      : `<tr><td colspan="8" class="sin-dato">Ningún gobierno coincide con la búsqueda.</td></tr>`;
-    for (const el of tbody.querySelectorAll("tr[data-gob]")) {
-      el.addEventListener("click", () => {
-        document.getElementById("proy-gob-search").value = "";
-        populateProyGobiernos(depCode, "", el.dataset.gob);
-        renderProyectos();
-        const strip = document.getElementById("proy-summary");
-        if (strip) strip.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
+    if (!rows.length) {
+      const msg = todos
+        ? "Ningún gobierno coincide con la búsqueda."
+        : `${selName || "El gobierno"}: sin dato en ${anio}.`;
+      tbody.innerHTML = `<tr><td colspan="8" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
+    } else {
+      tbody.innerHTML = rows
+        .map((r) => (todos ? tr(r, "clickable", `data-gob="${escapeHtml(r.gob_id)}"`) : tr(r, "row-focal")))
+        .join("");
+    }
+    if (todos) {
+      for (const el of tbody.querySelectorAll("tr[data-gob]")) {
+        el.addEventListener("click", () => {
+          document.getElementById("proy-gob-search").value = "";
+          populateProyGobiernos(depCode, "", el.dataset.gob);
+          renderProyectos();
+          const card = document.getElementById("proy-gob-card");
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      }
     }
 
     const munis = all.filter((r) => r.nivel === "M");
     const gr = all.filter((r) => r.nivel === "R");
-    document.getElementById("proy-gob-tfoot").innerHTML = [
-      tr({ ...proyGobTotal(munis, `Municipalidades de ${regName} (${munis.length})`), provincia: "" }, "row-ref"),
-      tr({ ...proyGobTotal([...gr, ...munis], `Región ${regName} (GR + municipalidades)`), provincia: "" }, "row-ref"),
-    ].join("");
+    document.getElementById("proy-gob-tfoot").innerHTML = todos
+      ? [
+          tr({ ...proyGobTotal(munis, `Municipalidades de ${regName} (${munis.length})`), provincia: "" }, "row-ref"),
+          tr({ ...proyGobTotal([...gr, ...munis], `Región ${regName} (GR + municipalidades)`), provincia: "" }, "row-ref"),
+        ].join("")
+      : "";
 
     document.getElementById("btn-csv-proy-gob").onclick = () => {
-      const slug = REGION_SLUG[depCode] || depCode;
+      const slug = todos ? REGION_SLUG[depCode] || depCode : sel;
       downloadCsv(
         `proyectos_canon_por_gobierno_${slug}_${anio}.csv`,
         [
@@ -3629,121 +3452,194 @@
     };
   }
 
-  function getFilteredProyRegRows() {
-    const q = stripAccents((document.getElementById("proy-reg-search").value || "").trim());
-    const tipoEl = document.getElementById("proy-reg-tipo");
-    const tipo = tipoEl ? tipoEl.value : "all";
-    const rows = state.proyRegAlertRows.filter((r) => {
-      if (tipo === "previo" && r.nuevo) return false;
-      if (tipo === "nuevo" && !r.nuevo) return false;
-      if (q && !stripAccents(`${r.gobierno} ${r.provincia} ${r.cui} ${r.nombre} ${r.funcion}`).includes(q)) return false;
-      return true;
-    });
-    return sortProjectRows(rows, state.proyRegSort);
+  async function loadProyTendencia() {
+    if (!state.cache.proyTendencia) {
+      state.cache.proyTendencia = await fetchJson("data/json/proyectos_canon_tendencia.json");
+    }
+    return state.cache.proyTendencia;
   }
 
-  function renderProyRegionalTable(depCode, regName, anio, isCurrentYear, cutoffDmy) {
-    const rows = getFilteredProyRegRows();
-    const total = state.proyRegAlertRows.length;
-    document.getElementById("proy-reg-count").textContent =
-      `Mostrando ${fmtNum(rows.length, 0)} de ${fmtNum(total, 0)} proyectos en alerta`;
+  const PROY_TEN_VARS = {
+    n: {
+      titulo: "Número de proyectos con canon",
+      unidad: "Unidad: número de proyectos (CUI con PIM del Rubro 18 mayor que 0).",
+      get: (r) => r.n,
+      fmt: (v) => fmtNum(v, 0),
+      eje: (v) => fmtNum(v, 0),
+      dec: 0,
+    },
+    pim: {
+      titulo: "PIM del Rubro 18 en proyectos",
+      unidad: "Unidad: S/ millones (soles corrientes).",
+      get: (r) => r.pim / 1e6,
+      fmt: (v) => `S/ ${fmtNum(v, 1)} M`,
+      eje: (v) => fmtNum(v, 0),
+      dec: 0,
+    },
+    avance: {
+      titulo: "Avance de ejecución de los proyectos con canon",
+      unidad: "Unidad: % (devengado ÷ PIM del Rubro 18 en proyectos).",
+      get: (r) => (r.pim > 0 ? (r.dev / r.pim) * 100 : null),
+      fmt: (v) => fmtPct(v, 1),
+      eje: (v) => `${fmtNum(v, 0)} %`,
+      dec: 0,
+    },
+    pct_r18: {
+      titulo: "% del Rubro 18 asignado a proyectos",
+      unidad: "Unidad: % (PIM del Rubro 18 en proyectos ÷ PIM total del Rubro 18 del gobierno).",
+      get: (r) => (isNum(r.r18) && r.r18 > 0 ? (r.pim / r.r18) * 100 : null),
+      fmt: (v) => fmtPct(v, 1),
+      eje: (v) => `${fmtNum(v, 0)} %`,
+      dec: 0,
+    },
+    pct_pim: {
+      titulo: "% del PIM total en proyectos con canon",
+      unidad: "Unidad: % (PIM del Rubro 18 en proyectos ÷ PIM del gobierno con todas las fuentes).",
+      get: (r) => (isNum(r.pimGob) && r.pimGob > 0 ? (r.pim / r.pimGob) * 100 : null),
+      fmt: (v) => fmtPct(v, 1),
+      eje: (v) => `${fmtNum(v, 0)} %`,
+      dec: 0,
+    },
+  };
 
-    for (const th of document.querySelectorAll("#proy-reg-table thead th")) {
-      th.classList.remove("sort-asc", "sort-desc");
-      if (th.dataset.sort === state.proyRegSort.key) {
-        th.classList.add(state.proyRegSort.dir === "asc" ? "sort-asc" : "sort-desc");
-      }
-    }
+  async function renderProyTendencia(depCode, gobId, anioSel, label) {
+    const data = await loadProyTendencia();
+    const raw = gobId ? (data.por_gobierno || {})[gobId] : (data.por_region || {})[depCode];
+    const varKey = document.getElementById("proy-ten-var").value || "pim";
+    const cfg = PROY_TEN_VARS[varKey] || PROY_TEN_VARS.pim;
 
-    const tbody = document.getElementById("proy-reg-tbody");
-    if (!rows.length) {
-      const msg =
-        total === 0
-          ? `Ningún proyecto cumple los umbrales de alerta en ${regName} (${anio}).`
-          : "Ninguna alerta regional coincide con la búsqueda.";
-      tbody.innerHTML = `<tr><td colspan="9" class="sin-dato">${escapeHtml(msg)}</td></tr>`;
-    } else {
-      tbody.innerHTML = rows
-        .map((r) => {
-          const funcExtra =
-            r.n_funciones > 1
-              ? `<span class="pill-multi" title="CUI presente en ${r.n_funciones} funciones; se muestra la de mayor PIM y se suman los montos">+${r.n_funciones - 1} func.</span>`
-              : "";
-          const avCell = isNum(r.avance)
-            ? fmtPct(r.avance, 1)
-            : `<span class="sin-dato">Sin dato</span>`;
-          const genCell = r.generico
-            ? `<span class="pill-generico">Genérico</span>`
-            : `<span class="sin-dato">—</span>`;
-          return `
-        <tr class="clickable row-alerta" data-gob="${escapeHtml(r.gob_id)}">
-          <td><strong>${escapeHtml(r.gobierno)}</strong></td>
-          <td class="col-cui">${escapeHtml(r.cui)}</td>
-          <td class="col-nombre">${escapeHtml(r.nombre)}</td>
-          <td>${escapeHtml(r.funcion)}${funcExtra}</td>
-          <td class="num">${fmtSolesMPlain(r.pim, 2)}</td>
-          <td class="num">${fmtSolesMPlain(r.devengado, 2)}</td>
-          <td class="num">${avCell}</td>
-          <td>${proyInicioCell(r)}</td>
-          <td>${genCell}</td>
-        </tr>`;
-        })
-        .join("");
+    const meta = state.resumenNacional.metadata || {};
+    const curYear = Number(meta.anio_en_curso || 2026);
+    const fc = String(meta.fecha_corte_ultimo_anio || "");
+    const parcial = Boolean(fc) && !fc.endsWith("-12-31");
+    const cutoffDmy = fmtCutoffDmy(fc);
+    const dm = cutoffDmy.slice(0, 5);
 
-      for (const tr of tbody.querySelectorAll("tr[data-gob]")) {
-        tr.addEventListener("click", () => {
-          const gid = tr.dataset.gob;
-          document.getElementById("proy-gob-search").value = "";
-          populateProyGobiernos(depCode, "", gid);
-          renderProyectos();
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        });
-      }
-    }
+    const byYear = new Map(
+      (raw || []).map((t) => [
+        Number(t[0]),
+        { n: Number(t[1]) || 0, pim: Number(t[2]) || 0, dev: Number(t[3]) || 0, r18: t[4], pimGob: t[5] },
+      ])
+    );
+    const years = [];
+    for (let y = 2012; y <= curYear; y += 1) years.push(y);
+    const values = years.map((y) => {
+      const r = byYear.get(y);
+      if (!r) return null;
+      const v = cfg.get(r);
+      return isNum(v) ? Number(v) : null;
+    });
 
-    document.getElementById("btn-csv-alertas-reg").onclick = () => {
-      const exportRows = getFilteredProyRegRows();
-      const slug = REGION_SLUG[depCode] || depCode;
-      downloadCsv(
-        `alertas_proyectos_${slug}_${anio}.csv`,
-        [
-          "anio",
-          "fecha_corte",
-          "region",
-          "gob_id",
-          "gobierno",
-          "provincia_nivel",
-          "cui",
-          "proyecto_nombre",
-          "funcion_cod",
-          "funcion_principal",
-          "n_funciones",
-          "pim_rubro18_soles",
-          "devengado_rubro18_soles",
-          "avance_pct",
-          "ejecucion_previa_desde",
-          "generico",
-        ],
-        exportRows.map((r) => [
-          anio,
-          isCurrentYear ? cutoffDmy : "cierre_anual",
-          regName,
-          r.gob_id,
-          r.gobierno,
-          r.provincia,
-          r.cui,
-          r.nombre,
-          r.funcion_cod,
-          r.funcion,
-          r.n_funciones,
-          r.pim.toFixed(2),
-          r.devengado.toFixed(2),
-          isNum(r.avance) ? r.avance.toFixed(2) : "",
-          r.nuevo ? "sin_gasto_previo" : r.inicio,
-          r.generico ? "si" : "no",
-        ])
+    document.getElementById("proy-ten-title").textContent =
+      `${cfg.titulo}, 2012–${curYear} — ${label}`;
+    document.getElementById("proy-ten-unit").textContent =
+      `${cfg.unidad} Solo la parte de cada proyecto financiada con el Rubro 18. Barra roja: año elegido (${anioSel}).` +
+      (parcial ? ` ${curYear}: al ${cutoffDmy} (resultado parcial, barra rayada).` : "");
+
+    const chart = getChart("chart-proy-ten");
+    if (!chart) return;
+    chart.resize();
+    const elW = (document.getElementById("chart-proy-ten") || {}).clientWidth || window.innerWidth;
+    const isMobile = elW <= 560;
+
+    if (!values.some((v) => v !== null)) {
+      chart.setOption(
+        {
+          title: {
+            text: `${label}: sin dato en 2012–${curYear}`,
+            left: "center",
+            top: "middle",
+            textStyle: { color: COLORS.muted, fontSize: 13.5, fontWeight: 500 },
+          },
+          xAxis: { show: false },
+          yAxis: { show: false },
+          series: [],
+        },
+        true
       );
-    };
+      return;
+    }
+
+    chart.setOption(
+      {
+        animationDuration: 300,
+        grid: { left: 8, right: 12, top: 26, bottom: parcial ? 40 : 24, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          axisPointer: { type: "shadow" },
+          formatter: (params) => {
+            const i = params[0].dataIndex;
+            const y = years[i];
+            const r = byYear.get(y);
+            const head = `<strong>${y}</strong>${y === curYear && parcial ? ` (al ${escapeHtml(cutoffDmy)}, resultado parcial)` : ""}`;
+            if (!r) return `${head}<br/>Sin dato (el gobierno no existía o no registra presupuesto)`;
+            const v = values[i];
+            const lines = [
+              head,
+              `${escapeHtml(cfg.titulo)}: <strong>${v === null ? "Sin dato" : escapeHtml(cfg.fmt(v))}</strong>`,
+              `Proyectos con canon: ${fmtNum(r.n, 0)}`,
+              `PIM Rubro 18 en proyectos: ${fmtSolesM(r.pim, 2)}`,
+              `Devengado: ${fmtSolesM(r.dev, 2)}`,
+            ];
+            return lines.join("<br/>");
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: years.map(String),
+          axisTick: { show: false },
+          axisLine: { lineStyle: { color: "#D5DAE0" } },
+          axisLabel: {
+            interval: 0,
+            color: COLORS.ink,
+            fontSize: isMobile ? 9.5 : 11,
+            formatter: (v) => {
+              const y = Number(v);
+              const txt = isMobile ? `'${String(y).slice(2)}` : String(y);
+              return y === curYear && parcial ? `${txt}\n{p|al ${dm}}` : txt;
+            },
+            rich: { p: { fontSize: 9.5, color: COLORS.muted, padding: [2, 0, 0, 0] } },
+          },
+        },
+        yAxis: {
+          type: "value",
+          axisLabel: { formatter: (v) => cfg.eje(v), color: COLORS.muted, fontSize: isMobile ? 10 : 11 },
+          splitLine: { lineStyle: { color: "#EEF0F3" } },
+        },
+        series: [
+          {
+            type: "bar",
+            barMaxWidth: 34,
+            data: years.map((y, i) => ({
+              value: values[i],
+              itemStyle: {
+                color: y === anioSel ? COLORS.red : COLORS.grayBar,
+                borderRadius: [3, 3, 0, 0],
+                decal:
+                  parcial && y === curYear
+                    ? {
+                        symbol: "rect",
+                        symbolSize: 1,
+                        dashArrayX: [1, 0],
+                        dashArrayY: [3, 3],
+                        rotation: -Math.PI / 4,
+                        color: "rgba(255,255,255,0.6)",
+                      }
+                    : null,
+              },
+            })),
+            label: {
+              show: !isMobile,
+              position: "top",
+              fontSize: 10,
+              color: COLORS.muted,
+              formatter: (p) => (isNum(p.value) ? fmtNum(p.value, cfg.dec) : ""),
+            },
+          },
+        ],
+      },
+      true
+    );
   }
 
   // --------------------------------------------------------------------------
@@ -3910,14 +3806,18 @@
       });
       document.getElementById("proy-gobierno").addEventListener("change", renderProyectos);
       document.getElementById("proy-anio").addEventListener("change", renderProyectos);
-      document.getElementById("proy-alerta-pim").addEventListener("input", renderProyectos);
-      document.getElementById("proy-alerta-avance").addEventListener("input", renderProyectos);
-      document.getElementById("proy-incluir-genericos").addEventListener("change", renderProyectos);
-      document.getElementById("proy-alerta-reset").addEventListener("click", () => {
-        document.getElementById("proy-alerta-pim").value = "5";
-        document.getElementById("proy-alerta-avance").value = "50";
-        document.getElementById("proy-incluir-genericos").checked = false;
-        renderProyectos();
+      document.getElementById("proy-ten-var").addEventListener("change", () => {
+        const sel = document.getElementById("proy-gobierno").value;
+        if (!sel) return;
+        const dep = document.getElementById("proy-region").value;
+        const gid = sel === PROY_TODOS ? null : sel;
+        const m = gid ? state.catalogoById.get(gid) : null;
+        renderProyTendencia(
+          dep,
+          gid,
+          Number(document.getElementById("proy-anio").value),
+          gid ? (m ? gobDisplayName(m) : gid) : `Región ${depLabel(dep)} (GR + municipalidades)`
+        );
       });
       document.getElementById("proy-method-link").addEventListener("click", () => {
         switchTab("metodologia");
@@ -3955,13 +3855,6 @@
         });
       }
 
-      const refreshProyRegTableOnly = () => {
-        const depCode = document.getElementById("proy-region").value;
-        const anio = Number(document.getElementById("proy-anio").value);
-        const isCurrentYear = anio === Number((state.resumenNacional.metadata || {}).anio_en_curso || 2026);
-        const cutoffDmy = fmtCutoffDmy((state.resumenNacional.metadata || {}).fecha_corte_ultimo_anio);
-        renderProyRegionalTable(depCode, depLabel(depCode), anio, isCurrentYear, cutoffDmy);
-      };
       const refreshProyGobTableOnly = () => {
         const meta = state.resumenNacional.metadata || {};
         const anio = Number(document.getElementById("proy-anio").value);
@@ -3984,23 +3877,6 @@
             state.proyGobSort.dir = key === "gobierno" || key === "provincia" ? "asc" : "desc";
           }
           refreshProyGobTableOnly();
-        });
-      }
-      document.getElementById("proy-reg-search").addEventListener("input", refreshProyRegTableOnly);
-      document.getElementById("proy-reg-tipo").addEventListener("change", refreshProyRegTableOnly);
-      for (const th of document.querySelectorAll("#proy-reg-table thead th[data-sort]")) {
-        th.addEventListener("click", () => {
-          const key = th.dataset.sort;
-          if (state.proyRegSort.key === key) {
-            state.proyRegSort.dir = state.proyRegSort.dir === "asc" ? "desc" : "asc";
-          } else {
-            state.proyRegSort.key = key;
-            state.proyRegSort.dir =
-              key === "gobierno" || key === "cui" || key === "nombre" || key === "funcion"
-                ? "asc"
-                : "desc";
-          }
-          refreshProyRegTableOnly();
         });
       }
 

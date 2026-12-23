@@ -362,18 +362,21 @@
         <button type="button" class="link-btn proy-method-link" id="proy-method-link">Nota metodológica</button>
       </div>
 
+      <div id="proy-notice" class="notice-box hidden"></div>
+
       <!-- Proyectos con canon (Rubro 18) por gobierno de la región -->
-      <article class="chart-card">
+      <article class="chart-card" id="proy-gob-card">
         <div class="chart-header">
           <h2 id="proy-gob-title">Proyectos con canon (Rubro 18) por gobierno</h2>
           <p class="chart-unit" id="proy-gob-unit"></p>
         </div>
         <div class="table-toolbar">
-          <div class="control-group control-wide">
+          <div class="control-group control-wide" id="proy-gob-filtro-wrap">
             <label for="proy-gob-filtro">Buscar gobierno</label>
             <input type="search" id="proy-gob-filtro" placeholder="Nombre o provincia…" />
           </div>
           <span class="table-count" id="proy-gob-count"></span>
+          <div class="controls-spacer"></div>
           <button type="button" class="btn-secondary" id="btn-csv-proy-gob">Descargar CSV</button>
         </div>
         <div class="table-wrap">
@@ -394,50 +397,22 @@
             <tfoot id="proy-gob-tfoot"></tfoot>
           </table>
         </div>
-        <p class="table-footnote">Haga clic en una fila para ver los proyectos de ese gobierno. Solo cuenta la parte de cada proyecto financiada con el Rubro 18. <em>% del Rubro 18 en proyectos</em>: PIM del Rubro 18 asignado a proyectos ÷ PIM total del Rubro 18 del gobierno (el resto va a actividades: mantenimiento, bienes y servicios, personal, etc.). <em>% del PIM total</em>: PIM del Rubro 18 en proyectos ÷ PIM del gobierno con todas las fuentes. Sin dato: el gobierno no tiene PIM del Rubro 18 ese año.</p>
+        <p class="table-footnote"><span id="proy-gob-click-note">Haga clic en una fila para ver los proyectos de ese gobierno. </span>Solo cuenta la parte de cada proyecto financiada con el Rubro 18. <em>% del Rubro 18 en proyectos</em>: PIM del Rubro 18 asignado a proyectos ÷ PIM total del Rubro 18 del gobierno (el resto va a actividades: mantenimiento, bienes y servicios, personal, etc.). <em>% del PIM total</em>: PIM del Rubro 18 en proyectos ÷ PIM del gobierno con todas las fuentes. Sin dato: el gobierno no tiene PIM del Rubro 18 ese año.</p>
         <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable: Recursos Determinados → Rubro 18 → Producto/Proyecto). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
       </article>
 
-      <!-- Barra editable de umbrales de alerta -->
-      <div class="alert-config-bar" id="proy-alert-config">
-        <div class="alert-config-head">
-          <div class="alert-config-title-wrap">
-            <strong class="alert-config-title">Alerta: PIM alto con devengado bajo</strong>
-          </div>
-          <button type="button" class="link-btn" id="proy-alerta-reset">Restablecer valores</button>
-        </div>
-        <div class="alert-config-controls">
-          <div class="control-group control-compact">
-            <label for="proy-alerta-pim">PIM mínimo (S/ M)</label>
-            <input type="number" id="proy-alerta-pim" min="0" step="0.5" value="5" />
-          </div>
-          <div class="control-group control-compact">
-            <label for="proy-alerta-avance">Meta de avance al 31-12 (%)</label>
-            <input type="number" id="proy-alerta-avance" min="0" max="100" step="5" value="50" />
-          </div>
-          <div class="alert-umbral-hoy" id="proy-alerta-umbral-hoy" aria-live="polite"></div>
-          <label class="checkbox-control" for="proy-incluir-genericos">
-            <input type="checkbox" id="proy-incluir-genericos" />
-            <span>Incluir códigos genéricos (<code>2000xxx–2001xxx</code>) en la alerta</span>
-          </label>
-        </div>
-      </div>
-
-      <div id="proy-notice" class="notice-box hidden"></div>
-      <div class="summary-strip" id="proy-summary"></div>
-
       <!-- Gráfico Top 10 proyectos por PIM -->
-      <article class="chart-card">
+      <article class="chart-card" id="proy-top10-card">
         <div class="chart-header">
           <h2 id="proy-chart-top10-title">10 proyectos con mayor PIM del Rubro 18 — PIM y devengado</h2>
-          <p class="chart-unit" id="proy-chart-top10-unit">Unidad: S/ millones (soles corrientes), solo la parte financiada con el Rubro 18. Barra gris: PIM. Barra oscura: devengado, resaltada en rojo si el proyecto cumple la alerta activa.</p>
+          <p class="chart-unit" id="proy-chart-top10-unit">Unidad: S/ millones (soles corrientes), solo la parte financiada con el Rubro 18. Barra gris: PIM. Barra oscura: devengado.</p>
         </div>
         <div id="chart-proy-top10" class="chart-box chart-top10"></div>
         <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
       </article>
 
       <!-- Tabla completa de proyectos del gobierno -->
-      <article class="chart-card">
+      <article class="chart-card" id="proy-cartera-card">
         <div class="chart-header">
           <h2 id="proy-table-title">Cartera de proyectos con canon del gobierno (una fila por CUI)</h2>
           <p class="chart-unit" id="proy-table-unit">PIM y devengado del Rubro 18 (canon y afines) en cada proyecto. Los montos de proyectos con más de una función están sumados por CUI y se muestra la función de mayor PIM. El nombre del proyecto se conserva tal como proviene del MEF.</p>
@@ -451,9 +426,8 @@
             <label for="proy-filtro">Filtrar</label>
             <select id="proy-filtro">
               <option value="all">Todos los proyectos</option>
-              <option value="alerta">Solo en alerta</option>
-              <option value="alerta_previo">En alerta, con gasto previo</option>
-              <option value="alerta_nuevo">En alerta, sin gasto previo</option>
+              <option value="previo">Con gasto previo (en curso)</option>
+              <option value="nuevo">Sin gasto previo</option>
               <option value="especificos">Excluir códigos genéricos</option>
               <option value="genericos">Solo códigos genéricos</option>
             </select>
@@ -473,7 +447,6 @@
                 <th data-sort="avance" class="num">Avance (%)</th>
                 <th data-sort="inicio_orden">Ejecución previa</th>
                 <th data-sort="generico">Genérico</th>
-                <th data-sort="alerta">Alerta</th>
               </tr>
             </thead>
             <tbody id="proy-tbody"></tbody>
@@ -483,49 +456,26 @@
         <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
       </article>
 
-      <!-- Vista regional de alertas -->
-      <article class="chart-card">
+      <!-- Tendencia 2012–2026 del gobierno elegido (o de la región) -->
+      <article class="chart-card" id="proy-ten-card">
         <div class="chart-header">
-          <h2 id="proy-reg-title">Vista regional de alertas — todos los gobiernos de la región</h2>
-          <p class="chart-unit" id="proy-reg-unit"></p>
+          <h2 id="proy-ten-title">Proyectos con canon (Rubro 18), 2012–2026</h2>
+          <p class="chart-unit" id="proy-ten-unit"></p>
         </div>
-        <div class="alert-kpi-grid" id="proy-reg-kpis"></div>
         <div class="table-toolbar">
           <div class="control-group control-wide">
-            <label for="proy-reg-search">Buscar en alertas regionales</label>
-            <input type="search" id="proy-reg-search" placeholder="Gobierno, CUI, proyecto o función…" />
-          </div>
-          <div class="control-group">
-            <label for="proy-reg-tipo">Ejecución previa</label>
-            <select id="proy-reg-tipo">
-              <option value="all">Todas las alertas</option>
-              <option value="previo">Con gasto previo (en curso)</option>
-              <option value="nuevo">Sin gasto previo</option>
+            <label for="proy-ten-var">Variable</label>
+            <select id="proy-ten-var">
+              <option value="n">Número de proyectos con canon</option>
+              <option value="pim" selected>PIM del Rubro 18 en proyectos</option>
+              <option value="avance">Avance de ejecución (%)</option>
+              <option value="pct_r18">% del Rubro 18 asignado a proyectos</option>
+              <option value="pct_pim">% del PIM total en proyectos con canon</option>
             </select>
           </div>
-          <span class="table-count" id="proy-reg-count"></span>
-          <button type="button" class="btn-secondary" id="btn-csv-alertas-reg">Descargar CSV (alertas)</button>
         </div>
-        <div class="table-wrap">
-          <table class="data-table proy-data-table" id="proy-reg-table">
-            <thead>
-              <tr>
-                <th data-sort="gobierno">Gobierno</th>
-                <th data-sort="cui">CUI</th>
-                <th data-sort="nombre">Proyecto (nombre fuente MEF)</th>
-                <th data-sort="funcion">Función</th>
-                <th data-sort="pim" class="num">PIM Rubro 18 (S/ M)</th>
-                <th data-sort="devengado" class="num">Devengado Rubro 18 (S/ M)</th>
-                <th data-sort="avance" class="num">Avance (%)</th>
-                <th data-sort="inicio_orden">Ejecución previa</th>
-                <th data-sort="generico">Genérico</th>
-              </tr>
-            </thead>
-            <tbody id="proy-reg-tbody"></tbody>
-          </table>
-        </div>
-        <p class="table-footnote">Ordenada por defecto por PIM descendente. Haga clic en una fila para cargar ese gobierno en la vista superior.</p>
-        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
+        <div id="chart-proy-ten" class="chart-box"></div>
+        <p class="chart-source">Fuente: MEF – SIAF (Portal de Datos Abiertos / Consulta Amigable: Recursos Determinados → Rubro 18 → Producto/Proyecto). Elaboración: Unidad de Análisis Sociopolítico – GE.</p>
       </article>
     </section>
 
@@ -591,14 +541,14 @@
           </section>
 
           <section class="method-block" id="method-proyectos">
-            <h3>6. Proyectos con canon (Rubro 18), códigos genéricos y alertas</h3>
+            <h3>6. Proyectos con canon (Rubro 18) y códigos genéricos</h3>
             <ul>
               <li><strong>Proyectos con canon:</strong> Desde el 23-12-2026 la pestaña muestra solo proyectos financiados con el <strong>Rubro 18</strong> (fuente Recursos Determinados), el mismo filtro de Consulta Amigable: Recursos Determinados → Rubro 18 → Producto/Proyecto. De cada proyecto se toma solo la parte financiada con ese rubro. En el gasto, el MEF no separa el canon del resto del Rubro 18 (renta de aduanas, participaciones), por eso se rotula «canon y afines».</li>
               <li><strong>Indicadores por gobierno:</strong> PIM y devengado del Rubro 18 en proyectos, avance (devengado ÷ PIM), <em>% del Rubro 18 en proyectos</em> (PIM del Rubro 18 en proyectos ÷ PIM total del Rubro 18 del gobierno, que mide qué parte del canon va a obras y no a actividades) y <em>% del PIM total</em> (PIM del Rubro 18 en proyectos ÷ PIM del gobierno con todas las fuentes, que mide cuánto pesan esas obras en todo el presupuesto). Se calculan para el GR y cada municipalidad provincial y distrital, con totales de las municipalidades y de la región.</li>
               <li><strong>Agregación por CUI:</strong> A partir de <code>proyectos_focales.csv</code> (registros SIAF con <code>TIPO_ACT_PROY = PROYECTO</code>, con el PIM y el devengado totales y los del Rubro 18), se produce una fila por <em>gobierno × año × CUI</em> sumando los montos entre todas las funciones asociadas. Si un CUI aparece en más de una función, se muestra la de mayor PIM y se indica el número de funciones sumadas.</li>
               <li><strong>Diferencia frente a la Genérica 2.6:</strong> La suma de proyectos no coincide exactamente con la genérica <code>2.6</code> porque un proyecto puede ejecutar gasto en otras genéricas (p. ej. 2.3 Bienes y Servicios) y las actividades pueden incluir compras de activos en 2.6 fuera de proyectos.</li>
               <li><strong>Códigos genéricos (<code>2000xxx–2001xxx</code>):</strong> Los CUI numéricos en el rango <code>2000000–2001999</code> (como <code>2001621</code> <em>Estudios de pre-inversión</em> o <code>2000634</code> <em>Fortalecimiento institucional</em>) se marcan como <em>Genérico</em> y no se presentan como proyectos únicos. Otros códigos antiguos previos al SNIP (<code>2002xxx–2017xxx</code>) o asignaciones genéricas recientes (<code>2658446</code>) se documentan aparte en <code>docs/METODOLOGIA.md</code>.</li>
-              <li><strong>Alerta «PIM alto con devengado bajo»:</strong> El PIM es el presupuesto del proyecto para ese año, no su costo total. Por defecto la alerta señala proyectos con <code>PIM ≥ S/ 5 millones</code> y un avance menor al <code>50 %</code> al cierre del año, excluyendo los códigos genéricos (umbrales editables y casilla para incluir genéricos). En el año en curso el umbral es <strong>proporcional a la parte del año transcurrida</strong> (50 % × días transcurridos ÷ días del año; al 17-12, 48,1 %) y los recuadros, el tooltip y la vista regional indican la fecha de corte. Como el gasto público se concentra a fin de año, a mitad de año el umbral puede marcar proyectos que luego se recuperan.</li>
+              <li><strong>Vista por gobierno:</strong> Con «Todos los gobiernos de la región» la tabla lista el GR y todas sus municipalidades con los totales. Al elegir un gobierno, la tabla muestra solo ese gobierno y debajo salen sus 10 proyectos con mayor PIM del Rubro 18, su cartera y la tendencia 2012–2026 de la variable elegida (número de proyectos, PIM, avance, % del Rubro 18 en proyectos y % del PIM total). El año en curso es un resultado parcial a la fecha de corte.</li>
               <li><strong>Ejecución previa:</strong> Primer año con devengado en ese CUI antes del año elegido (serie desde 2012). <em>Sin gasto previo</em> distingue a los proyectos que recién empiezan a gastar (a menudo con presupuesto agregado durante el año) de los que ya venían ejecutándose y no avanzan.</li>
               <li><strong>Casos borde:</strong> Si un proyecto tiene PIM 0 o el gobierno no existía/no tuvo proyectos ese año, se muestra <em>Sin dato</em> o <em>No existía</em> (nunca 0 %). Un devengado superior al PIM (&gt; 100 %) o negativo (reversiones contables) se muestra tal cual, sin recortarlo.</li>
             </ul>

@@ -333,6 +333,58 @@ def _clean_records(df: pd.DataFrame) -> list[dict[str, Any]]:
     return json.loads(df.to_json(orient="records", force_ascii=False))
 
 
+PROYECTOS_TENDENCIA_COLS = ["anio", "n", "pim_r18", "devengado_r18", "rubro18_pim", "pim"]
+
+
+def build_proyectos_tendencia(proyectos_agg: pd.DataFrame, resumen: pd.DataFrame) -> dict[str, Any]:
+    """Serie anual de proyectos con Rubro 18 por gobierno y por región (pestaña 6).
+
+    n = CUI con PIM del Rubro 18 > 0. rubro18_pim y pim (todas las fuentes) vienen del
+    resumen anual, para calcular el % del Rubro 18 en proyectos y el % del PIM total.
+    """
+    deps = list(FOCAL_DEPARTMENTS.keys())
+    c = proyectos_agg[(proyectos_agg["pim_r18"] > 0) | (proyectos_agg["devengado_r18"] != 0)]
+    g = (
+        c.assign(con_pim=(c["pim_r18"] > 0).astype(int))
+        .groupby(["gob_id", "anio"], as_index=False)
+        .agg(dep_code=("dep_code", "first"), n=("con_pim", "sum"),
+             pim_r18=("pim_r18", "sum"), devengado_r18=("devengado_r18", "sum"))
+    )
+    r = resumen.copy()
+    r["dep_code"] = r["dep_code"].astype(str).str.zfill(2)
+    r = r[r["dep_code"].isin(deps) & r["nivel"].isin(["R", "M"])][["gob_id", "anio", "dep_code", "rubro18_pim", "pim"]]
+    m = r.merge(g, on=["gob_id", "anio"], how="outer", suffixes=("", "_p"))
+    m["dep_code"] = m["dep_code"].fillna(m["dep_code_p"])
+    m = m.drop(columns=["dep_code_p"])
+    for col in ("n", "pim_r18", "devengado_r18"):
+        m[col] = m[col].fillna(0)
+    m = m.sort_values(["gob_id", "anio"])
+
+    def rows(df: pd.DataFrame) -> list[list[Any]]:
+        out = []
+        for t in df.itertuples(index=False):
+            out.append([
+                int(t.anio), int(t.n), round(float(t.pim_r18), 2), round(float(t.devengado_r18), 2),
+                None if pd.isna(t.rubro18_pim) else round(float(t.rubro18_pim), 2),
+                None if pd.isna(t.pim) else round(float(t.pim), 2),
+            ])
+        return out
+
+    por_gobierno = {gid: rows(df) for gid, df in m.groupby("gob_id", sort=True)}
+    reg = (
+        m.groupby(["dep_code", "anio"], as_index=False)
+        .agg(n=("n", "sum"), pim_r18=("pim_r18", "sum"), devengado_r18=("devengado_r18", "sum"),
+             rubro18_pim=("rubro18_pim", lambda x: x.sum(min_count=1)), pim=("pim", lambda x: x.sum(min_count=1)))
+    )
+    por_region = {dep: rows(df.sort_values("anio")) for dep, df in reg.groupby("dep_code")}
+    return {
+        "cols": PROYECTOS_TENDENCIA_COLS,
+        "fuente": "Rubro 18 (canon y sobrecanon, regalías, renta de aduanas y participaciones)",
+        "por_gobierno": por_gobierno,
+        "por_region": por_region,
+    }
+
+
 def _write_json(path: Path, payload: Any) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -690,6 +742,10 @@ def build_all_json(
         proyectos_agg = aggregate_proyectos(proyectos)
         proj_sizes = _write_proyectos_partitioned(proyectos_agg, json_dir=json_dir)
         sizes.update(proj_sizes)
+        sizes["proyectos_canon_tendencia.json"] = _write_json(
+            json_dir / "proyectos_canon_tendencia.json",
+            build_proyectos_tendencia(proyectos_agg, resumen),
+        )
 
     total_mb = sum(sizes.values()) / 1e6
     logger.info("JSONs generados en %s (%d archivos, %.2f MB total)", json_dir, len(sizes), total_mb)
