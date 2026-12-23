@@ -310,6 +310,16 @@ class TestProyectosProcessedIntegrity(unittest.TestCase):
             self.assertTrue((out_dir / "data" / "json" / "proyectos" / "ica_2026.json").exists())
             self.assertLess(stats["initial_mb"], 3.0, "Carga inicial debe mantenerse <= 3 MB")
 
+            # Enlaces al diseño con versión (?v=<huella del contenido>)
+            from scripts.build_site import SITE_DIR, asset_version
+
+            html = (out_dir / "index.html").read_text(encoding="utf-8")
+            for rel, attr in (("styles.css", "href"), ("app.js", "src"), ("assets/echarts.min.js", "src")):
+                v = asset_version(out_dir / rel)
+                self.assertIn(f'{attr}="{rel}?v={v}"', html)
+            # El index.html de site/ queda sin tocar
+            self.assertNotIn("?v=", (SITE_DIR / "index.html").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

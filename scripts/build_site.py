@@ -12,6 +12,7 @@ Uso local:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import shutil
 from pathlib import Path
 
@@ -19,6 +20,34 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = REPO_ROOT / "site"
 PROCESSED_DIR = REPO_ROOT / "data" / "processed"
 DEFAULT_OUT = REPO_ROOT / "dist"
+
+# Archivos de diseño que index.html enlaza con versión en la URL (?v=<huella>), para que
+# el navegador descargue la versión nueva tras cada publicación en lugar de usar su copia.
+VERSIONED_ASSETS = ("styles.css", "app.js", "assets/echarts.min.js")
+
+
+def asset_version(path: Path) -> str:
+    """Huella corta del contenido del archivo: cambia solo si cambia el archivo."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
+
+
+def version_asset_links(out_dir: Path) -> dict[str, str]:
+    """Agrega ?v=<huella> a los enlaces de VERSIONED_ASSETS en out_dir/index.html."""
+    index = out_dir / "index.html"
+    html = index.read_text(encoding="utf-8")
+    versions: dict[str, str] = {}
+    for rel in VERSIONED_ASSETS:
+        asset = out_dir / rel
+        if not asset.exists():
+            continue
+        v = asset_version(asset)
+        for attr in ("href", "src"):
+            old = f'{attr}="{rel}"'
+            if old in html:
+                html = html.replace(old, f'{attr}="{rel}?v={v}"')
+                versions[rel] = v
+    index.write_text(html, encoding="utf-8")
+    return versions
 
 
 def build_site(out_dir: Path = DEFAULT_OUT) -> dict[str, float]:
@@ -34,6 +63,9 @@ def build_site(out_dir: Path = DEFAULT_OUT) -> dict[str, float]:
             shutil.copytree(item, dst)
         else:
             shutil.copy2(item, dst)
+
+    # 1b. Versionar los enlaces al diseño (evita que el navegador muestre una versión vieja)
+    version_asset_links(out_dir)
 
     # 2. Copiar data/processed/ -> out_dir/data/
     data_dst = out_dir / "data"

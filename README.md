@@ -15,7 +15,7 @@ La metodología detallada, definiciones y lista exacta de conceptos incluidos y 
 
 ## Estructura del repositorio
 - `scraper/`: paquete Python de descarga, agregación, validación, generación de JSON particionados y contraste contra Consulta Amigable.
-- `scripts/build_site.py`: arma la carpeta `dist/` (ignorada por git) combinando `site/` + `data/processed/` → `dist/data/` exactamente igual que el workflow de GitHub Pages.
+- `scripts/build_site.py`: arma la carpeta `dist/` (ignorada por git) combinando `site/` + `data/processed/` → `dist/data/` exactamente igual que el workflow de GitHub Pages. En la copia de `index.html` agrega `?v=<huella>` a `styles.css`, `app.js` y `assets/echarts.min.js`: la huella cambia solo si cambia el archivo, así el navegador baja el diseño nuevo tras cada publicación sin necesidad de Ctrl+Shift+R.
 - `data/raw/`: caché local de archivos crudos descargados (ignorado por git).
 - `data/processed/`: tablas agregadas UTF-8 (`.csv`), JSON compactos y particionados para carga diferida (`json/`, incluidos `json/cortes/` y `json/proyectos/` con archivos < 1 MB), límites distritales simplificados (`geo/`) y metadatos de corte (`metadata.json`).
 - `site/`: dashboard estático de 6 pestañas (*Resumen*, *¿En qué se gasta?*, *Territorio*, *Comparación*, *Tendencia 2012–2026*, *Proyectos* y *Metodología*) y activos vendorizados de marca y visualización en `site/assets/` (sin CDN en tiempo de ejecución; incluye Apache ECharts `5.6.0`).
