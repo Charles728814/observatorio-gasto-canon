@@ -753,7 +753,8 @@ body {
 }
 
 .data-table thead th.num,
-.data-table tbody td.num {
+.data-table tbody td.num,
+.data-table tfoot td.num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -792,6 +793,25 @@ body {
 .data-table tbody tr.row-ref {
   background: #F4F6F9;
   font-weight: 700;
+}
+
+/* Filas de totales (tfoot): mismo formato que el cuerpo y fijas al pie al desplazar */
+.data-table tfoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+}
+
+.data-table tfoot td {
+  padding: 7px 9px;
+  white-space: nowrap;
+  background: #F4F6F9;
+  font-weight: 700;
+  border-bottom: 1px solid #E3E7EC;
+}
+
+.data-table tfoot tr:first-child td {
+  border-top: 2px solid var(--ge-border);
 }
 
 /* Tabla de Territorio: compacta y con primera columna fija al desplazar */
