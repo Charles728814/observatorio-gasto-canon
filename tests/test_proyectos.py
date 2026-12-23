@@ -218,6 +218,8 @@ class TestProyectosAggregationAndRules(unittest.TestCase):
                         "funcion_nombre": "TRANSPORTE",
                         "pim": 1_000_000.0,
                         "devengado": 400_000.0,
+                        "pim_r18": 600_000.0,
+                        "devengado_r18": 200_000.0,
                     }
                 )
         agg = aggregate_proyectos(pd.DataFrame(rows))
@@ -291,12 +293,18 @@ class TestProyectosProcessedIntegrity(unittest.TestCase):
             payload = json.loads((proj_dir / fname).read_text(encoding="utf-8"))
             merged_08_25.update(payload["por_gobierno"])
 
+        # Los JSON traen solo proyectos con Rubro 18: r[4] = PIM R18, r[5] = devengado R18,
+        # r[8] = PIM del proyecto con todas las fuentes
+        self.assertEqual(index_data["cols"][4], "pim_r18")
         for gid in ("GR_446", "M_301884"):
             csv_sub = df_csv[(df_csv["anio"] == 2025) & (df_csv["gob_id"] == gid)]
+            con_r18 = csv_sub.groupby("cui")[["pim_r18", "devengado_r18"]].sum()
+            con_r18 = con_r18[(con_r18["pim_r18"] > 0) | (con_r18["devengado_r18"] != 0)]
             json_rows = merged_08_25[gid]
-            self.assertEqual(len(json_rows), csv_sub["cui"].nunique())
-            self.assertAlmostEqual(sum(r[4] for r in json_rows), float(csv_sub["pim"].sum()), places=1)
-            self.assertAlmostEqual(sum(r[5] for r in json_rows), float(csv_sub["devengado"].sum()), places=1)
+            self.assertEqual(len(json_rows), len(con_r18))
+            self.assertAlmostEqual(sum(r[4] for r in json_rows), float(csv_sub["pim_r18"].sum()), places=1)
+            self.assertAlmostEqual(sum(r[5] for r in json_rows), float(csv_sub["devengado_r18"].sum()), places=1)
+            self.assertTrue(all(r[8] >= r[4] - 0.01 for r in json_rows))
 
     def test_build_site_copies_proyectos_json_and_keeps_initial_load_light(self) -> None:
         proj_dir = DATA_PROCESSED_DIR / "json" / "proyectos"

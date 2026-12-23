@@ -25,15 +25,19 @@ from scraper.transferencias import classify_transferencias_canon
 
 logger = logging.getLogger(__name__)
 
+# Los JSON de proyectos del sitio traen solo los proyectos con Rubro 18 (canon y afines):
+# pim_r18 y devengado_r18 son la parte financiada con ese rubro; pim_total, el PIM del
+# proyecto con todas las fuentes. anio_inicio se calcula con el devengado de todas las fuentes.
 PROYECTOS_JSON_COLS = [
     "cui",
     "nombre",
     "funcion_cod",
     "n_funciones",
-    "pim",
-    "devengado",
+    "pim_r18",
+    "devengado_r18",
     "generico",
     "anio_inicio",
+    "pim_total",
 ]
 
 
@@ -114,6 +118,8 @@ def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
         "avance_pct",
         "generico",
         "anio_inicio",
+        "pim_r18",
+        "devengado_r18",
     ]
     if proyectos is None or proyectos.empty:
         return pd.DataFrame(columns=cols_out)
@@ -130,6 +136,8 @@ def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
     df["funcion_nombre"] = df["funcion_nombre"].fillna("").astype(str).str.strip()
     df["pim"] = pd.to_numeric(df["pim"], errors="coerce").fillna(0.0)
     df["devengado"] = pd.to_numeric(df["devengado"], errors="coerce").fillna(0.0)
+    for col in ("pim_r18", "devengado_r18"):
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0) if col in df.columns else 0.0
 
     # Primero sumar por (anio, dep_code, gob_id, cui, funcion_cod) por si llegara repetida
     # la misma función, para determinar con exactitud la función de mayor PIM total.
@@ -143,6 +151,8 @@ def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
             funcion_nombre=("funcion_nombre", "first"),
             pim=("pim", "sum"),
             devengado=("devengado", "sum"),
+            pim_r18=("pim_r18", "sum"),
+            devengado_r18=("devengado_r18", "sum"),
         )
     )
     by_func = by_func.sort_values(
@@ -159,9 +169,13 @@ def aggregate_proyectos(proyectos: pd.DataFrame) -> pd.DataFrame:
             n_funciones=("funcion_cod", "nunique"),
             pim=("pim", "sum"),
             devengado=("devengado", "sum"),
+            pim_r18=("pim_r18", "sum"),
+            devengado_r18=("devengado_r18", "sum"),
         )
     )
     agg["pim"] = agg["pim"].round(2)
+    agg["pim_r18"] = agg["pim_r18"].round(2)
+    agg["devengado_r18"] = agg["devengado_r18"].round(2)
     agg["devengado"] = agg["devengado"].round(2)
     agg["n_funciones"] = agg["n_funciones"].astype(int)
     agg["multi_funcion"] = agg["n_funciones"] > 1
@@ -208,6 +222,8 @@ def _write_proyectos_partitioned(
             continue
         for yr in sorted(int(y) for y in p_dep["anio"].unique()):
             py = p_dep[p_dep["anio"] == yr]
+            # Solo proyectos con Rubro 18 (PIM o devengado de ese rubro)
+            py = py[(py["pim_r18"] > 0) | (py["devengado_r18"] != 0)]
             by_gob: dict[str, list[list[Any]]] = {}
             for gob_id, grp in py.groupby("gob_id", sort=True):
                 by_gob[str(gob_id)] = [
@@ -216,10 +232,11 @@ def _write_proyectos_partitioned(
                         str(r.proyecto_nombre),
                         str(r.funcion_cod),
                         int(r.n_funciones),
-                        round(float(r.pim), 2),
-                        round(float(r.devengado), 2),
+                        round(float(r.pim_r18), 2),
+                        round(float(r.devengado_r18), 2),
                         1 if bool(r.generico) else 0,
                         None if pd.isna(r.anio_inicio) else int(r.anio_inicio),
+                        round(float(r.pim), 2),
                     ]
                     for r in grp.itertuples(index=False)
                 ]
@@ -302,6 +319,7 @@ def _write_proyectos_partitioned(
             "avance_max_pct": DEFAULT_ALERT_MAX_AVANCE_PCT,
             "incluir_genericos": False,
         },
+        "fuente": "Rubro 18 (canon y sobrecanon, regalías, renta de aduanas y participaciones)",
         "archivos": archivos_map,
     }
     sizes["proyectos/index.json"] = _write_json(proj_dir / "index.json", index_payload)

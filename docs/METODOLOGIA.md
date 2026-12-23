@@ -115,7 +115,18 @@ Para evitar exagerar diferencias pequeñas en el mapa distrital:
 - **Gasto per cápita y Canon, regalías y FOCAM (transferencias):** quintiles (5 cuantiles sobre los distritos con dato válido en la región y año seleccionados).
 - **Sin dato:** todos los distritos sin dato válido se muestran en gris claro con rayado diagonal y leyenda explícita.
 
-## 7. Pestaña 6 — Proyectos (CUI), códigos genéricos y alertas
+## 7. Pestaña 6 — Proyectos con canon (Rubro 18), códigos genéricos y alertas
+### Proyectos con canon (desde el 23-12-2026, decisión del usuario)
+- La pestaña muestra solo proyectos financiados con el **Rubro 18** (fuente 5, Recursos Determinados), igual que Consulta Amigable: Recursos Determinados → Rubro 18 → Producto/Proyecto. De cada proyecto se toma solo la parte del Rubro 18.
+- `scraper/extract_year.py` agrega al corte de proyectos `pim_r18` y `devengado_r18` (montos del Rubro 18) junto al PIM y el devengado de todas las fuentes. La serie 2012–2025 se rehízo con `scripts/backfill_proyectos_r18.py`, que solo reemplaza `proyectos_focales.csv` y registra un control de regresión por año (PIM y devengado de todas las fuentes, antes y después).
+- Los JSON de `proyectos/` traen solo los CUI con Rubro 18. Columnas: `pim_r18`, `devengado_r18`, `pim_total` (PIM del proyecto con todas las fuentes) y `anio_inicio`. Este último se sigue calculando con el devengado de todas las fuentes.
+- **Indicadores por gobierno** (tabla «Proyectos con canon por gobierno», con totales de municipalidades y de la región):
+  - PIM y devengado del Rubro 18 en proyectos y su avance.
+  - **% del Rubro 18 en proyectos** = PIM del Rubro 18 en proyectos ÷ PIM total del Rubro 18 del gobierno (`rubro18_pim` de `resumen_anual_gobiernos.csv`). Mide qué parte del canon va a obras y no a actividades.
+  - **% del PIM total** = PIM del Rubro 18 en proyectos ÷ PIM del gobierno (todas las fuentes).
+- Ejemplo 2026 (al 17-12): GR Cusco S/ 590,0 M de S/ 683,1 M del Rubro 18 (86,4 %), 14,5 % de su PIM. GR Ica S/ 51,2 M de S/ 209,3 M (24,5 %), porque el resto de su Rubro 18 va a bienes y servicios (S/ 83,6 M) y a otros gastos (S/ 73,2 M).
+- Limitación: en el gasto, el MEF no separa el canon del resto del Rubro 18 (renta de aduanas, participaciones). Por eso se rotula «canon y afines».
+
 ### Agregación por CUI y carga diferida
 - A partir de `data/processed/proyectos_focales.csv` (registros SIAF con `TIPO_ACT_PROY = PROYECTO` de GR Cusco, GR Ica y sus municipalidades, 2012–2026), `scraper/build_json.py` genera una fila única por **gobierno × año × CUI** (`aggregate_proyectos`), sumando `pim` y `devengado` entre todas las funciones asociadas al mismo CUI.
 - Cuando un mismo CUI aparece en más de una función dentro del mismo gobierno y año (**922** casos en 2012–2026; **100** en 2026: 62 en Cusco y 38 en Ica), se conserva el código de la función con **mayor PIM** (desempate por mayor devengado y menor código de función) y se registra el total de funciones sumadas (`n_funciones > 1`).

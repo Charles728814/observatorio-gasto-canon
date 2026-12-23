@@ -163,6 +163,9 @@ def extract_year_from_zip(
         "R18_DEV",
     ]
     cut_metrics = ["MONTO_PIA", "MONTO_PIM", "MONTO_CERTIFICADO_ANUAL", "MONTO_DEVENGADO_ANUAL"]
+    # Proyectos: además del total (todas las fuentes), la parte financiada con Rubro 18
+    # (canon y sobrecanon, regalías, renta de aduanas y participaciones).
+    proj_metrics = cut_metrics + ["R18_PIM", "R18_DEV"]
 
     with zipfile.ZipFile(zip_path) as zf:
         csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
@@ -295,7 +298,7 @@ def extract_year_from_zip(
                                     c_gr_proj.groupby(
                                         ["gob_id", "dep_code", "PRODUCTO_PROYECTO", "PRODUCTO_PROYECTO_NOMBRE", "FUNCION", "FUNCION_NOMBRE"],
                                         as_index=False,
-                                    )[cut_metrics]
+                                    )[proj_metrics]
                                     .sum()
                                     .assign(nivel="R"),
                                 )
@@ -444,7 +447,7 @@ def extract_year_from_zip(
                                     c_mf_proj.groupby(
                                         ["gob_id", "dep_code", "PRODUCTO_PROYECTO", "PRODUCTO_PROYECTO_NOMBRE", "FUNCION", "FUNCION_NOMBRE"],
                                         as_index=False,
-                                    )[cut_metrics]
+                                    )[proj_metrics]
                                     .sum()
                                     .assign(nivel="M"),
                                 )
@@ -667,10 +670,12 @@ def extract_year_from_zip(
     df_proj = _concat_sum(
         acc["proyectos"],
         ["nivel", "gob_id", "dep_code", "PRODUCTO_PROYECTO", "PRODUCTO_PROYECTO_NOMBRE", "FUNCION", "FUNCION_NOMBRE"],
-        cut_metrics,
+        proj_metrics,
     ).rename(
         columns={
             **rename_cut,
+            "R18_PIM": "pim_r18",
+            "R18_DEV": "devengado_r18",
             "PRODUCTO_PROYECTO": "cui",
             "PRODUCTO_PROYECTO_NOMBRE": "proyecto_nombre",
             "FUNCION": "funcion_cod",
@@ -681,7 +686,7 @@ def extract_year_from_zip(
         df_proj = df_proj[(df_proj["pim"] > 0) | (df_proj["devengado"] > 0)].copy()
         df_proj["anio"] = year
         df_proj["avance_pct"] = _safe_pct(df_proj["devengado"], df_proj["pim"])
-        for col in ("pia", "pim", "certificado", "devengado"):
+        for col in ("pia", "pim", "certificado", "devengado", "pim_r18", "devengado_r18"):
             df_proj[col] = df_proj[col].round(2)
 
     # 8. Entidades focales vistas en este año (para construir correspondencia)
