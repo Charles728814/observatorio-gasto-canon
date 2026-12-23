@@ -3,10 +3,11 @@
 - Al día: lo del año en curso que no se compara con otros años (pastel, ranking de
   los 25 GR, pestañas por genérica, territorio, proyectos) usa la última fecha de
   la fuente MEF, porque en una misma fecha todos los datos son reales.
-- Último mes cerrado: las comparaciones entre años (brecha por año, diferencia
-  mensual, años anteriores del Resumen) usan el mes completo anterior a la fecha
-  de la fuente, porque el MEF publica el devengado por mes y la misma fecha de un
-  año pasado no se puede observar.
+- Último mes cerrado: las comparaciones entre años (diferencia mensual, años
+  anteriores del Resumen) usan el mes completo anterior a la fecha de la fuente,
+  porque el MEF publica el devengado por mes y la misma fecha de un año pasado no
+  se puede observar. La brecha por año del Resumen no lo usa: compara cada año
+  consigo mismo (años anteriores al 31-12, año en curso al día).
 
 En enero el último mes cerrado es diciembre del año anterior: el año nuevo no se
 publica hasta el 1 de febrero (antes tendría solo unos días de ejecución).

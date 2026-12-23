@@ -885,8 +885,13 @@
     ]
       .filter((y) => y <= curYear)
       .sort((a, b) => a - b);
+    // Cada año se compara consigo mismo (todos los GR a la misma fecha): los años
+    // anteriores al cierre del año (31-12) y el año en curso al día (resultado parcial).
     const filas = anios.map((y) => {
-      const periodo = getPeriodoCerrado(y);
+      const periodo =
+        y === curYear
+          ? getResPeriodo(y)
+          : { mes: 12, dia: 31, diasMes: 31, isCurrent: false, fecha: `31-12-${y}`, curYear };
       const todos = Object.keys(data.series || {})
         .map((g) => avanceAlPeriodo(data, g, y, periodo))
         .filter((r) => r !== null)
@@ -904,10 +909,13 @@
         n: todos.length,
       };
     });
-    const corte = getPeriodoCerrado(curYear);
+    const corte = getResPeriodo(curYear);
     const ddmm = `${String(corte.dia).padStart(2, "0")}-${String(corte.mes).padStart(2, "0")}`;
+    const parcial = !(corte.mes === 12 && corte.dia >= 31);
     document.getElementById("res-unit-brecha").textContent =
-      `Unidad: puntos porcentuales (pp): avance del GR menos el promedio simple de los 25 GR, al ${ddmm} de cada año.`;
+      `Unidad: puntos porcentuales (pp): avance del GR menos el promedio simple de los 25 GR a la misma fecha. ` +
+      `Años anteriores: al cierre del año (31-12). ${curYear}: al ${ddmm}` +
+      (parcial ? " (resultado parcial, barra rayada)." : ".");
 
     const vals = filas.filter((f) => isNum(f.brecha)).map((f) => f.brecha);
     if (!vals.length) {
@@ -923,15 +931,16 @@
     chart.setOption(
       {
         animationDuration: 350,
-        grid: { left: 50, right: 12, top: 22, bottom: 28 },
+        grid: { left: 50, right: 12, top: 22, bottom: parcial && !isMobile ? 40 : 28 },
         tooltip: {
           trigger: "axis",
           axisPointer: { type: "shadow" },
           formatter: (params) => {
             const f = filas[params[0].dataIndex];
             if (!f || !isNum(f.brecha)) return `<strong>${f ? f.y : ""}</strong><br/>Sin dato`;
+            const esParcial = parcial && f.y === curYear;
             return [
-              `<strong>${f.y}</strong>, al ${escapeHtml(f.periodo.fecha)}`,
+              `<strong>${f.y}</strong>, al ${escapeHtml(f.periodo.fecha)}${esParcial ? " (resultado parcial)" : " (cierre del año)"}`,
               `${escapeHtml(grLabel(data, gobId))}: ${fmtPct(f.avance, 1)}`,
               `Promedio de los ${f.n} GR: ${fmtPct(f.prom, 1)}`,
               `<strong>Brecha: ${fmtPp(f.brecha)} pp</strong>`,
@@ -949,10 +958,15 @@
             fontSize: isMobile ? 10 : 11,
             interval: 0,
             formatter: (v) => {
-              const txt = isMobile ? `'${String(v).slice(2)}` : v;
-              return Number(v) === anioSel ? `{sel|${txt}}` : txt;
+              const esParcial = parcial && Number(v) === curYear;
+              const txt = isMobile ? `'${String(v).slice(2)}${esParcial ? "*" : ""}` : v;
+              const base = Number(v) === anioSel ? `{sel|${txt}}` : txt;
+              return esParcial && !isMobile ? `${base}\n{parc|al ${ddmm}}` : base;
             },
-            rich: { sel: { color: COLORS.redDark, fontWeight: 800, fontSize: 11.5 } },
+            rich: {
+              sel: { color: COLORS.redDark, fontWeight: 800, fontSize: 11.5 },
+              parc: { color: COLORS.muted, fontSize: 9.5, lineHeight: 14 },
+            },
           },
         },
         yAxis: {
@@ -976,6 +990,18 @@
                       color: f.brecha >= 0 ? COLORS.red : COLORS.grayPrev,
                       opacity: f.y === anioSel ? 1 : 0.55,
                       borderRadius: f.brecha >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+                      // Año en curso: barra rayada (resultado parcial)
+                      decal:
+                        parcial && f.y === curYear
+                          ? {
+                              symbol: "rect",
+                              symbolSize: 1,
+                              dashArrayX: [1, 0],
+                              dashArrayY: [3, 3],
+                              rotation: -Math.PI / 4,
+                              color: "rgba(255,255,255,0.6)",
+                            }
+                          : null,
                     },
                     label: { position: f.brecha >= 0 ? "top" : "bottom" },
                   }
