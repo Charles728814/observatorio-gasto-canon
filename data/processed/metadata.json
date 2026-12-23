@@ -29,7 +29,7 @@
   "fecha_mes_cerrado_ultimo_anio": "2026-11-30",
   "fecha_fuente_ultimo_anio": "2026-12-22",
   "criterio_periodo": "Esquema mixto: lo del año en curso que no se compara con otros años va al día (fecha_corte_ultimo_anio); las comparaciones entre años usan el último mes cerrado (mes_cerrado_ultimo_anio), porque el MEF publica el devengado por mes. Actualización diaria.",
-  "actualizado_utc": "2026-12-23 14:23 UTC",
+  "actualizado_utc": "2026-12-23 14:50 UTC",
   "regiones_focales": {
     "08": "CUSCO",
     "11": "ICA"
