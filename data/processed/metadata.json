@@ -24,12 +24,12 @@
     2026
   ],
   "anio_en_curso": 2026,
-  "fecha_corte_ultimo_anio": "2026-12-23",
+  "fecha_corte_ultimo_anio": "2026-12-25",
   "mes_cerrado_ultimo_anio": 11,
   "fecha_mes_cerrado_ultimo_anio": "2026-11-30",
-  "fecha_fuente_ultimo_anio": "2026-12-23",
+  "fecha_fuente_ultimo_anio": "2026-12-25",
   "criterio_periodo": "Esquema mixto: lo del año en curso que no se compara con otros años va al día (fecha_corte_ultimo_anio); las comparaciones entre años usan el último mes cerrado (mes_cerrado_ultimo_anio), porque el MEF publica el devengado por mes. Actualización diaria.",
-  "actualizado_utc": "2026-12-24 17:38 UTC",
+  "actualizado_utc": "2026-12-25 17:29 UTC",
   "regiones_focales": {
     "08": "CUSCO",
     "11": "ICA"
@@ -233,11 +233,11 @@
     "2026": {
       "archivo": "2026-Gasto-Devengado-Diario.zip",
       "url": "https://fs.datosabiertos.mef.gob.pe/datastorefiles/2026-Gasto-Devengado-Diario.zip",
-      "fecha_corte": "2026-12-23",
+      "fecha_corte": "2026-12-25",
       "mes_cerrado": 11,
       "fecha_mes_cerrado": "2026-11-30",
-      "fecha_fuente": "2026-12-23",
-      "last_modified_fuente": "Wed, 23 Dec 2026 15:01:48 GMT",
+      "fecha_fuente": "2026-12-25",
+      "last_modified_fuente": "2026-12-25 10:26:24",
       "transferencias_archivo": "2026-Transferencias.zip",
       "transferencias_fecha_corte": "2026-12-23"
     }
